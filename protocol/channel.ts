@@ -1,0 +1,80 @@
+import { Contract, nativeToScVal, type xdr } from "@stellar/stellar-sdk";
+
+// The calls are encoded by hand instead of reading the contract's interface
+// from the network, so a server can build them with very little CPU.
+
+export interface Terms {
+  buyer: string;
+  provider: string;
+  token: string;
+  session_key: Uint8Array;
+  anchor: Uint8Array;
+  price_per_block: bigint;
+  max_blocks: number;
+  /** Unix time in seconds. */
+  deadline: bigint;
+}
+
+/** What `get` returns once decoded with `scValToNative`. */
+export interface Channel {
+  terms: Terms;
+  last_key: Uint8Array;
+  claimed_blocks: number;
+}
+
+export interface Claim {
+  id: bigint;
+  blocks: number;
+  signature: Uint8Array;
+  key: Uint8Array;
+}
+
+/** The numbers in `Error(Contract, #n)`. */
+export const ContractError = {
+  ChannelNotFound: 1,
+  InvalidPrice: 2,
+  InvalidBlocks: 3,
+  InvalidDeadline: 4,
+  DepositOverflow: 5,
+  NothingToClaim: 6,
+  OverCap: 7,
+  Expired: 8,
+  NotExpired: 9,
+  WrongKey: 10,
+} as const;
+
+const u64 = (value: bigint) => nativeToScVal(value, { type: "u64" });
+const u32 = (value: number) => nativeToScVal(value, { type: "u32" });
+const bytes = (value: Uint8Array) => nativeToScVal(value, { type: "bytes" });
+
+function termsArg(terms: Terms): xdr.ScVal {
+  return nativeToScVal(terms, {
+    type: {
+      buyer: ["symbol", "address"],
+      provider: ["symbol", "address"],
+      token: ["symbol", "address"],
+      session_key: ["symbol", "bytes"],
+      anchor: ["symbol", "bytes"],
+      price_per_block: ["symbol", "i128"],
+      max_blocks: ["symbol", "u32"],
+      deadline: ["symbol", "u64"],
+    },
+  });
+}
+
+export function claimArgs(claim: Claim): xdr.ScVal[] {
+  return [u64(claim.id), u32(claim.blocks), bytes(claim.signature), bytes(claim.key)];
+}
+
+export const calls = {
+  open: (contractId: string, terms: Terms): xdr.Operation =>
+    new Contract(contractId).call("open", termsArg(terms)),
+  claim: (contractId: string, claim: Claim): xdr.Operation =>
+    new Contract(contractId).call("claim", ...claimArgs(claim)),
+  recover: (contractId: string, id: bigint): xdr.Operation =>
+    new Contract(contractId).call("recover", u64(id)),
+  get: (contractId: string, id: bigint): xdr.Operation =>
+    new Contract(contractId).call("get", u64(id)),
+  voucherMessage: (contractId: string, id: bigint, blocks: number): xdr.Operation =>
+    new Contract(contractId).call("voucher_message", u64(id), u32(blocks)),
+};
