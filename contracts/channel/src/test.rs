@@ -132,15 +132,15 @@ impl World {
         self.allow(who, &self.id, "open", args, &[transfer]);
     }
 
-    fn open(&self, terms: &Terms) -> u64 {
+    fn open(&self, terms: &Terms) -> BytesN<32> {
         self.sign_open(&terms.buyer, terms);
         let id = self.client().open(terms);
         self.nobody_signs();
         id
     }
 
-    fn voucher(&self, id: u64, blocks: u32) -> BytesN<64> {
-        self.sign(&self.session, self.client().voucher_message(&id, &blocks))
+    fn voucher(&self, id: &BytesN<32>, blocks: u32) -> BytesN<64> {
+        self.sign(&self.session, self.client().voucher_message(id, &blocks))
     }
 
     fn sign(&self, by: &SigningKey, message: Bytes) -> BytesN<64> {
@@ -153,28 +153,28 @@ impl World {
     fn claim_as(
         &self,
         who: &Address,
-        id: u64,
+        id: &BytesN<32>,
         blocks: u32,
         voucher: &BytesN<64>,
         key: &BytesN<32>,
     ) -> Result<i128, Option<Error>> {
         let args = (id, blocks, voucher, key).into_val(&self.env);
         self.allow(who, &self.id, "claim", args, &[]);
-        let result = self.client().try_claim(&id, &blocks, voucher, key);
+        let result = self.client().try_claim(id, &blocks, voucher, key);
         match result {
             Ok(paid) => Ok(paid.unwrap()),
             Err(e) => Err(e.ok()),
         }
     }
 
-    fn claim(&self, id: u64, blocks: u32, key: &BytesN<32>) -> Result<i128, Option<Error>> {
+    fn claim(&self, id: &BytesN<32>, blocks: u32, key: &BytesN<32>) -> Result<i128, Option<Error>> {
         let voucher = self.voucher(id, blocks);
         self.claim_as(&self.provider, id, blocks, &voucher, key)
     }
 
-    fn recover_as(&self, who: &Address, id: u64) -> Result<i128, Option<Error>> {
+    fn recover_as(&self, who: &Address, id: &BytesN<32>) -> Result<i128, Option<Error>> {
         self.allow(who, &self.id, "recover", (id,).into_val(&self.env), &[]);
-        match self.client().try_recover(&id) {
+        match self.client().try_recover(id) {
             Ok(amount) => Ok(amount.unwrap()),
             Err(e) => Err(e.ok()),
         }
@@ -188,14 +188,14 @@ fn pays_block_by_block_and_returns_the_rest() {
     let id = w.open(&w.terms(&keys[0], 3));
     assert_eq!(w.balances(), (FUNDS - 3 * PRICE, 0, 3 * PRICE));
 
-    assert_eq!(w.claim(id, 1, &keys[1]), Ok(PRICE));
-    assert_eq!(w.claim(id, 2, &keys[2]), Ok(PRICE));
+    assert_eq!(w.claim(&id, 1, &keys[1]), Ok(PRICE));
+    assert_eq!(w.claim(&id, 2, &keys[2]), Ok(PRICE));
     assert_eq!(w.balances(), (FUNDS - 3 * PRICE, 2 * PRICE, PRICE));
     let channel = w.client().get(&id);
     assert_eq!((channel.claimed_blocks, &channel.last_key), (2, &keys[2]));
 
     w.env.ledger().set_timestamp(START + 600);
-    assert_eq!(w.recover_as(&w.buyer, id), Ok(PRICE));
+    assert_eq!(w.recover_as(&w.buyer, &id), Ok(PRICE));
     assert_eq!(w.balances(), (FUNDS - 2 * PRICE, 2 * PRICE, 0));
 }
 
@@ -204,10 +204,10 @@ fn if_the_ai_never_answers_the_buyer_gets_everything_back() {
     let w = World::new();
     let id = w.open(&w.terms(&chain(&w.env, 1, 3)[0], 3));
     w.env.ledger().set_timestamp(START + 600);
-    assert_eq!(w.recover_as(&w.buyer, id), Ok(3 * PRICE));
+    assert_eq!(w.recover_as(&w.buyer, &id), Ok(3 * PRICE));
     assert_eq!(w.balances(), (FUNDS, 0, 0));
     assert_eq!(
-        w.recover_as(&w.buyer, id),
+        w.recover_as(&w.buyer, &id),
         Err(Some(Error::ChannelNotFound))
     );
 }
@@ -217,11 +217,11 @@ fn one_claim_can_cover_several_blocks() {
     let w = World::new();
     let keys = chain(&w.env, 1, 5);
     let id = w.open(&w.terms(&keys[0], 5));
-    assert_eq!(w.claim(id, 4, &keys[4]), Ok(4 * PRICE));
-    assert_eq!(w.claim(id, 5, &keys[5]), Ok(PRICE));
+    assert_eq!(w.claim(&id, 4, &keys[4]), Ok(4 * PRICE));
+    assert_eq!(w.claim(&id, 5, &keys[5]), Ok(PRICE));
     assert_eq!(w.balances(), (FUNDS - 5 * PRICE, 5 * PRICE, 0));
     w.env.ledger().set_timestamp(START + 600);
-    assert_eq!(w.recover_as(&w.buyer, id), Ok(0));
+    assert_eq!(w.recover_as(&w.buyer, &id), Ok(0));
 }
 
 #[test]
@@ -229,9 +229,9 @@ fn each_payment_publishes_the_key_that_opens_the_block() {
     let w = World::new();
     let keys = chain(&w.env, 1, 3);
     let id = w.open(&w.terms(&keys[0], 3));
-    w.claim(id, 2, &keys[2]).unwrap();
+    w.claim(&id, 2, &keys[2]).unwrap();
     let expected = KeyRevealed {
-        id,
+        id: id.clone(),
         blocks: 2,
         key: keys[2].clone(),
         paid: 2 * PRICE,
@@ -249,7 +249,7 @@ fn no_payment_without_the_right_key() {
     let junk = BytesN::from_array(&w.env, &[9; 32]);
     // Unrelated key, the public anchor, and real keys of the wrong block.
     for key in [&junk, &keys[0], &keys[2], &keys[3]] {
-        assert_eq!(w.claim(id, 1, key), Err(Some(Error::WrongKey)));
+        assert_eq!(w.claim(&id, 1, key), Err(Some(Error::WrongKey)));
     }
     assert_eq!(w.balances(), before);
     assert_eq!(w.client().get(&id).claimed_blocks, 0);
@@ -260,19 +260,22 @@ fn a_voucher_only_works_for_its_own_channel_and_count() {
     let w = World::new();
     let keys = chain(&w.env, 1, 3);
     let id = w.open(&w.terms(&keys[0], 3));
-    let other = w.open(&w.terms(&keys[0], 3));
+    // Same session key and same block keys, so only the id tells them apart.
+    let mut terms = w.terms(&keys[0], 3);
+    terms.deadline += 1;
+    let other = w.open(&terms);
     let before = w.balances();
 
     // Signed for another channel.
-    let v = w.voucher(other, 1);
-    assert_eq!(w.claim_as(&w.provider, id, 1, &v, &keys[1]), Err(None));
+    let v = w.voucher(&other, 1);
+    assert_eq!(w.claim_as(&w.provider, &id, 1, &v, &keys[1]), Err(None));
     // Signed for one block, used for three.
-    let v = w.voucher(id, 1);
-    assert_eq!(w.claim_as(&w.provider, id, 3, &v, &keys[3]), Err(None));
+    let v = w.voucher(&id, 1);
+    assert_eq!(w.claim_as(&w.provider, &id, 3, &v, &keys[3]), Err(None));
     // Signed by someone else.
     let thief = SigningKey::from_bytes(&[8; 32]);
     let v = w.sign(&thief, w.client().voucher_message(&id, &1));
-    assert_eq!(w.claim_as(&w.provider, id, 1, &v, &keys[1]), Err(None));
+    assert_eq!(w.claim_as(&w.provider, &id, 1, &v, &keys[1]), Err(None));
 
     assert_eq!(w.balances(), before);
 }
@@ -280,12 +283,13 @@ fn a_voucher_only_works_for_its_own_channel_and_count() {
 #[test]
 fn voucher_bytes_name_the_network_the_contract_and_the_channel() {
     let w = World::new();
+    let id = BytesN::from_array(&w.env, &[5; 32]);
     let mut expected = std::vec::Vec::from(VOUCHER_TAG);
     expected.extend(w.env.ledger().network_id().to_array());
     expected.extend(w.id.clone().to_xdr(&w.env).iter());
-    expected.extend(5u64.to_be_bytes());
+    expected.extend(id.to_array());
     expected.extend(2u32.to_be_bytes());
-    let message: std::vec::Vec<u8> = w.client().voucher_message(&5, &2).iter().collect();
+    let message: std::vec::Vec<u8> = w.client().voucher_message(&id, &2).iter().collect();
     assert_eq!(message, expected);
 }
 
@@ -294,10 +298,10 @@ fn the_same_block_is_never_paid_twice() {
     let w = World::new();
     let keys = chain(&w.env, 1, 3);
     let id = w.open(&w.terms(&keys[0], 3));
-    w.claim(id, 2, &keys[2]).unwrap();
+    w.claim(&id, 2, &keys[2]).unwrap();
     let before = w.balances();
-    assert_eq!(w.claim(id, 2, &keys[2]), Err(Some(Error::NothingToClaim)));
-    assert_eq!(w.claim(id, 1, &keys[1]), Err(Some(Error::NothingToClaim)));
+    assert_eq!(w.claim(&id, 2, &keys[2]), Err(Some(Error::NothingToClaim)));
+    assert_eq!(w.claim(&id, 1, &keys[1]), Err(Some(Error::NothingToClaim)));
     assert_eq!(w.balances(), before);
 }
 
@@ -309,8 +313,8 @@ fn never_pays_above_the_cap_even_with_a_valid_voucher_and_key() {
     let keys = chain(&w.env, 1, 4);
     let id = w.open(&w.terms(&keys[0], 3));
     w.open(&w.terms(&chain(&w.env, 2, 3)[0], 3));
-    assert_eq!(w.claim(id, 4, &keys[4]), Err(Some(Error::OverCap)));
-    assert_eq!(w.claim(id, 3, &keys[3]), Ok(3 * PRICE));
+    assert_eq!(w.claim(&id, 4, &keys[4]), Err(Some(Error::OverCap)));
+    assert_eq!(w.claim(&id, 3, &keys[3]), Ok(3 * PRICE));
     assert_eq!(w.balance(&w.id), 3 * PRICE);
 }
 
@@ -321,12 +325,12 @@ fn claims_stop_and_recovery_starts_at_the_same_second() {
     let id = w.open(&w.terms(&keys[0], 3));
 
     w.env.ledger().set_timestamp(START + 599);
-    assert_eq!(w.recover_as(&w.buyer, id), Err(Some(Error::NotExpired)));
-    assert_eq!(w.claim(id, 1, &keys[1]), Ok(PRICE));
+    assert_eq!(w.recover_as(&w.buyer, &id), Err(Some(Error::NotExpired)));
+    assert_eq!(w.claim(&id, 1, &keys[1]), Ok(PRICE));
 
     w.env.ledger().set_timestamp(START + 600);
-    assert_eq!(w.claim(id, 2, &keys[2]), Err(Some(Error::Expired)));
-    assert_eq!(w.recover_as(&w.buyer, id), Ok(2 * PRICE));
+    assert_eq!(w.claim(&id, 2, &keys[2]), Err(Some(Error::Expired)));
+    assert_eq!(w.recover_as(&w.buyer, &id), Ok(2 * PRICE));
 }
 
 #[test]
@@ -340,13 +344,13 @@ fn every_action_needs_its_own_signer() {
     assert_eq!(w.balances(), (FUNDS, 0, 0));
 
     let id = w.open(&terms);
-    let v = w.voucher(id, 1);
-    assert_eq!(w.claim_as(&w.buyer, id, 1, &v, &keys[1]), Err(None));
+    let v = w.voucher(&id, 1);
+    assert_eq!(w.claim_as(&w.buyer, &id, 1, &v, &keys[1]), Err(None));
     w.nobody_signs();
     assert!(w.client().try_claim(&id, &1, &v, &keys[1]).is_err());
 
     w.env.ledger().set_timestamp(START + 600);
-    assert_eq!(w.recover_as(&w.provider, id), Err(None));
+    assert_eq!(w.recover_as(&w.provider, &id), Err(None));
     w.nobody_signs();
     assert!(w.client().try_recover(&id).is_err());
     assert_eq!(w.balances(), (FUNDS - 3 * PRICE, 0, 3 * PRICE));
@@ -392,6 +396,52 @@ fn rejects_terms_that_make_no_sense() {
 }
 
 #[test]
+fn the_id_is_the_hash_of_every_term() {
+    let w = World::new();
+    let good = w.terms(&chain(&w.env, 1, 3)[0], 3);
+    type Change = fn(&mut Terms);
+    let changes: [Change; 5] = [
+        |_| {},
+        |t| t.anchor = BytesN::from_array(&t.anchor.env().clone(), &[9; 32]),
+        |t| t.price_per_block += 1,
+        |t| t.max_blocks += 1,
+        |t| t.deadline += 1,
+    ];
+    let mut ids = std::vec::Vec::new();
+    for change in changes {
+        let mut terms = good.clone();
+        change(&mut terms);
+        let id = w.open(&terms);
+        let hash = w.env.crypto().sha256(&terms.to_xdr(&w.env)).to_bytes();
+        assert_eq!(id, hash);
+        assert!(!ids.contains(&id));
+        ids.push(id);
+    }
+}
+
+#[test]
+fn the_same_terms_never_open_twice() {
+    let w = World::new();
+    let keys = chain(&w.env, 1, 3);
+    let terms = w.terms(&keys[0], 3);
+    let id = w.open(&terms);
+    w.claim(&id, 1, &keys[1]).unwrap();
+    let before = (w.balances(), w.client().get(&id));
+
+    let open_again = || {
+        w.sign_open(&w.buyer, &terms);
+        w.client().try_open(&terms)
+    };
+    assert_eq!(open_again(), Err(Ok(Error::ChannelExists)));
+    assert_eq!((w.balances(), w.client().get(&id)), before);
+
+    // Once recovered the channel is gone, but its deadline has passed.
+    w.env.ledger().set_timestamp(START + 600);
+    w.recover_as(&w.buyer, &id).unwrap();
+    assert_eq!(open_again(), Err(Ok(Error::InvalidDeadline)));
+}
+
+#[test]
 fn two_channels_do_not_share_prices_keys_or_money() {
     let w = World::new();
     let (a, b) = (chain(&w.env, 1, 3), chain(&w.env, 2, 2));
@@ -401,10 +451,10 @@ fn two_channels_do_not_share_prices_keys_or_money() {
     let id_b = w.open(&terms);
     assert_ne!(id_a, id_b);
 
-    assert_eq!(w.claim(id_a, 1, &b[1]), Err(Some(Error::WrongKey)));
-    assert_eq!(w.claim(id_b, 1, &a[1]), Err(Some(Error::WrongKey)));
-    assert_eq!(w.claim(id_a, 1, &a[1]), Ok(PRICE));
-    assert_eq!(w.claim(id_b, 1, &b[1]), Ok(7 * PRICE));
+    assert_eq!(w.claim(&id_a, 1, &b[1]), Err(Some(Error::WrongKey)));
+    assert_eq!(w.claim(&id_b, 1, &a[1]), Err(Some(Error::WrongKey)));
+    assert_eq!(w.claim(&id_a, 1, &a[1]), Ok(PRICE));
+    assert_eq!(w.claim(&id_b, 1, &b[1]), Ok(7 * PRICE));
     assert_eq!(w.balance(&w.id), 2 * PRICE + 7 * PRICE);
 }
 
@@ -446,7 +496,7 @@ fn the_contract_always_holds_what_it_owes() {
         let (id, keys, terms, claimed, live) = &mut channels[roll(3) as usize];
         let open = w.env.ledger().timestamp() < terms.deadline;
         let ok = if roll(3) == 0 {
-            let ok = w.recover_as(&w.buyer, *id).is_ok();
+            let ok = w.recover_as(&w.buyer, id).is_ok();
             assert_eq!(ok, *live && !open);
             *live &= !ok;
             ok
@@ -458,7 +508,7 @@ fn the_contract_always_holds_what_it_owes() {
             } else {
                 (roll(8) as u32, roll(8) as usize)
             };
-            let ok = w.claim(*id, blocks, &keys[key]).is_ok();
+            let ok = w.claim(id, blocks, &keys[key]).is_ok();
             let valid = blocks as usize == key && blocks > *claimed && blocks <= 6;
             assert_eq!(ok, *live && open && valid);
             if ok {
@@ -492,7 +542,7 @@ fn the_longest_claim_fits_in_one_transaction() {
     terms.price_per_block = 1;
     let id = w.open(&terms);
     assert_eq!(
-        w.claim(id, MAX_BLOCKS, &keys[MAX_BLOCKS as usize]),
+        w.claim(&id, MAX_BLOCKS, &keys[MAX_BLOCKS as usize]),
         Ok(MAX_BLOCKS as i128)
     );
     let cpu = w.env.cost_estimate().resources().instructions;

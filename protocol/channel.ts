@@ -23,7 +23,8 @@ export interface Channel {
 }
 
 export interface Claim {
-  id: bigint;
+  /** 32 bytes, as `open` returns them. */
+  id: Uint8Array;
   blocks: number;
   signature: Uint8Array;
   key: Uint8Array;
@@ -41,9 +42,9 @@ export const ContractError = {
   Expired: 8,
   NotExpired: 9,
   WrongKey: 10,
+  ChannelExists: 11,
 } as const;
 
-const u64 = (value: bigint) => nativeToScVal(value, { type: "u64" });
 const u32 = (value: number) => nativeToScVal(value, { type: "u32" });
 const bytes = (value: Uint8Array) => nativeToScVal(value, { type: "bytes" });
 
@@ -63,7 +64,7 @@ function termsArg(terms: Terms): xdr.ScVal {
 }
 
 export function claimArgs(claim: Claim): xdr.ScVal[] {
-  return [u64(claim.id), u32(claim.blocks), bytes(claim.signature), bytes(claim.key)];
+  return [bytes(claim.id), u32(claim.blocks), bytes(claim.signature), bytes(claim.key)];
 }
 
 export const calls = {
@@ -71,10 +72,10 @@ export const calls = {
     new Contract(contractId).call("open", termsArg(terms)),
   claim: (contractId: string, claim: Claim): xdr.Operation =>
     new Contract(contractId).call("claim", ...claimArgs(claim)),
-  recover: (contractId: string, id: bigint): xdr.Operation =>
-    new Contract(contractId).call("recover", u64(id)),
-  get: (contractId: string, id: bigint): xdr.Operation =>
-    new Contract(contractId).call("get", u64(id)),
-  voucherMessage: (contractId: string, id: bigint, blocks: number): xdr.Operation =>
-    new Contract(contractId).call("voucher_message", u64(id), u32(blocks)),
+  recover: (contractId: string, id: Uint8Array): xdr.Operation =>
+    new Contract(contractId).call("recover", bytes(id)),
+  get: (contractId: string, id: Uint8Array): xdr.Operation =>
+    new Contract(contractId).call("get", bytes(id)),
+  voucherMessage: (contractId: string, id: Uint8Array, blocks: number): xdr.Operation =>
+    new Contract(contractId).call("voucher_message", bytes(id), u32(blocks)),
 };

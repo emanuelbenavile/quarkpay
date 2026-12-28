@@ -29,17 +29,17 @@ const opened = await invoke(buyer, calls.open(contractId, {
   buyer: buyer.keys.publicKey(), provider, token: USDC.contractId(passphrase), session_key: session.rawPublicKey(),
   anchor: anchorOf(lastKey, 2), price_per_block: 100_000n, max_blocks: 2, deadline: BigInt(Math.floor(Date.now() / 1000) + 300),
 }));
-const id = opened.value as bigint;
-console.log(`Buyer opened channel ${id}\n  ${link(opened.hash)}`);
+const id = opened.value as Uint8Array;
+console.log(`Buyer opened channel ${hex(id)}\n  ${link(opened.hash)}`);
 
-const channel = await ask(`/channels/${id}`);
+const channel = await ask(`/channels/${hex(id)}`);
 assert.equal(channel.status, 200);
 assert.equal(channel.answer.terms.buyer, buyer.keys.publicKey());
 assert.equal(channel.answer.terms.anchor, hex(anchorOf(lastKey, 2)));
 console.log(`Worker read it in ${channel.ms} ms`);
 
 const claim = {
-  id: String(id), blocks: 1, key: hex(keyOf(lastKey, 2, 1)),
+  id: hex(id), blocks: 1, key: hex(keyOf(lastKey, 2, 1)),
   signature: hex(signVoucher(session, passphrase, contractId, id, 1)),
 };
 const fake = await ask("/claims", { ...claim, key: hex(newLastKey()) });

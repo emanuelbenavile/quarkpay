@@ -8,7 +8,7 @@ import { type Channel, type Claim, calls, claimArgs, ContractError, type Terms }
 import { anchorOf, hashTimes, keyOf, newLastKey } from "../protocol/keychain.ts";
 import { signVoucher, voucherMessage } from "../protocol/voucher.ts";
 import {
-  balance, build, buyUsdc, contractId, errorOf, invoke, link, newParty, type Party, passphrase, read, type Sent,
+  balance, build, buyUsdc, contractId, errorOf, invoke, link, newParty, type Party, passphrase, prepare, read, type Sent,
   simulate, submit, trustUsdc, USDC, usdc,
 } from "./testnet.ts";
 
@@ -74,18 +74,18 @@ function log(what: string, sent: Sent): void {
 // ---------------------------------------------------------------- the run
 
 console.log(`Contract ${contractId}\n\n1. New accounts, with USDC bought on the testnet exchange`);
-parties.push(...(await Promise.all(["buyer", "provider A", "provider B"].map(newParty))));
-const [buyer, providerA, providerB] = parties as [Party, Party, Party];
-await Promise.all([buyUsdc(buyer), trustUsdc(providerA), trustUsdc(providerB)]);
-await checkBalances("start", [[buyer, 10_000_000n], [providerA, 0n], [providerB, 0n]]);
+parties.push(...(await Promise.all(["buyer A", "buyer B", "provider A", "provider B"].map(newParty))));
+const [buyerA, buyerB, providerA, providerB] = parties as [Party, Party, Party, Party];
+await Promise.all([buyUsdc(buyerA), buyUsdc(buyerB), trustUsdc(providerA), trustUsdc(providerB)]);
+await checkBalances("start", [[buyerA, 10_000_000n], [buyerB, 10_000_000n], [providerA, 0n], [providerB, 0n]]);
 
-console.log("\n2. Two channels with different prices and anchors");
+console.log("\n2. Two buyers open at the same moment, with different prices and anchors");
 // Both use the same session key on purpose: a voucher crossed between them can
 // only fail because of the channel id inside it.
 const session = Keypair.random();
 const token = USDC.contractId(passphrase);
 
-async function open(provider: Party, price: bigint, maxBlocks: number) {
+async function prepareOpen(name: string, buyer: Party, provider: Party, price: bigint, maxBlocks: number) {
   const lastKey = newLastKey();
   const terms: Terms = {
     buyer: buyer.keys.publicKey(),
@@ -97,23 +97,34 @@ async function open(provider: Party, price: bigint, maxBlocks: number) {
     max_blocks: maxBlocks,
     deadline: BigInt(Math.floor(Date.now() / 1000) + OPEN_SECONDS),
   };
-  const sent = await invoke(buyer, calls.open(contractId, terms));
-  const id = sent.value as bigint;
   const deposit = price * BigInt(maxBlocks);
-  log(`channel ${id}: ${maxBlocks} blocks at ${usdc(price)}, deposit ${usdc(deposit)}`, sent);
-  await checkBalances(`open ${id}`, [[buyer, -deposit]]);
-  const claim = (blocks: number): Claim => ({
-    id, blocks, key: keyOf(lastKey, maxBlocks, blocks),
-    signature: signVoucher(session, passphrase, contractId, id, blocks),
-  });
-  return { id, terms, claim, deposit };
+  const tx = await prepare(buyer, calls.open(contractId, terms));
+  return async () => {
+    const sent = await submit(buyer, tx);
+    assert.ok(sent.ok, `${buyer.name}: ${link(sent.hash)} failed`);
+    const id = new Uint8Array(sent.value as Uint8Array);
+    log(`channel ${name}: ${maxBlocks} blocks at ${usdc(price)}, deposit ${usdc(deposit)}, ledger ${sent.ledger}`, sent);
+    const claim = (blocks: number): Claim => ({
+      id, blocks, key: keyOf(lastKey, maxBlocks, blocks),
+      signature: signVoucher(session, passphrase, contractId, id, blocks),
+    });
+    return { name, buyer, id, terms, claim, deposit };
+  };
 }
 
-const a = await open(providerA, 100_000n, 3);
-const b = await open(providerB, 250_000n, 4);
-assert.notEqual(a.id, b.id);
+// Both are simulated before either is sent, so neither knows about the other.
+const [openA, openB] = await Promise.all([
+  prepareOpen("A", buyerA, providerA, 100_000n, 3),
+  prepareOpen("B", buyerB, providerB, 250_000n, 4),
+]);
+const [a, b] = await Promise.all([openA(), openB()]);
+assert.notDeepEqual(a.id, b.id);
+await checkBalances("open", [[buyerA, -a.deposit], [buyerB, -b.deposit]]);
+const again = await simulate(buyerA, calls.open(contractId, a.terms));
+assert.equal(errorOf(again), `#${ContractError.ChannelExists}`, "the same terms opened twice");
+console.log("  opening again with the same terms: the contract says no");
 assert.deepEqual(
-  new Uint8Array((await read(buyer, calls.voucherMessage(contractId, a.id, 1))) as Uint8Array),
+  new Uint8Array((await read(buyerA, calls.voucherMessage(contractId, a.id, 1))) as Uint8Array),
   voucherMessage(passphrase, contractId, a.id, 1),
   "the voucher bytes differ from the contract's",
 );
@@ -131,7 +142,7 @@ const [badKey, badVoucher] = await Promise.all([
   cheat(providerB, crossed, honestB),
 ]);
 log("wrong key, rejected", badKey);
-log(`voucher of channel ${a.id} used in channel ${b.id}, rejected`, badVoucher);
+log(`voucher of channel ${a.name} used in channel ${b.name}, rejected`, badVoucher);
 await checkBalances("cheats");
 
 console.log("\n4. Honest claims");
@@ -141,12 +152,12 @@ const [paidA, paidB] = await Promise.all([
 ]);
 assert.equal(paidA.value, 100_000n);
 assert.equal(paidB.value, 500_000n);
-log(`channel ${a.id}: block 1 for ${usdc(100_000n)}`, paidA);
-log(`channel ${b.id}: blocks 1 and 2 in one claim for ${usdc(500_000n)}`, paidB);
+log(`channel ${a.name}: block 1 for ${usdc(100_000n)}`, paidA);
+log(`channel ${b.name}: blocks 1 and 2 in one claim for ${usdc(500_000n)}`, paidB);
 await checkBalances("claims", [[providerA, 100_000n], [providerB, 500_000n]]);
 
 const [channelA, channelB] = (await Promise.all(
-  [a, b].map(({ id }) => read(buyer, calls.get(contractId, id))),
+  [a, b].map(({ id }) => read(buyerA, calls.get(contractId, id))),
 )) as [Channel, Channel];
 for (const [channel, opened, claim] of [[channelA, a, firstA], [channelB, b, firstB]] as const) {
   assert.equal(channel.claimed_blocks, claim.blocks);
@@ -161,13 +172,12 @@ assert.equal(await reason(providerA, firstA), `#${ContractError.NothingToClaim}`
 log("repeated claim, rejected", await cheat(providerA, firstA, honestA));
 await checkBalances("repeated claim");
 
-console.log("\n6. The buyer takes back what was not claimed");
-const early = await simulate(buyer, calls.recover(contractId, b.id));
+console.log("\n6. Each buyer takes back what was not claimed");
+const early = await simulate(buyerB, calls.recover(contractId, b.id));
 assert.equal(errorOf(early), `#${ContractError.NotExpired}`, "recovered before the deadline");
 console.log("  before the deadline the contract says no");
-const left = { a: a.deposit - 100_000n, b: b.deposit - 500_000n };
 
-async function recoverWhenDue(id: bigint, amount: bigint): Promise<void> {
+async function recoverWhenDue({ name, buyer, id }: typeof a, amount: bigint): Promise<void> {
   for (let i = 0; ; i++) {
     const simulation = await simulate(buyer, calls.recover(contractId, id));
     if (rpc.Api.isSimulationSuccess(simulation)) break;
@@ -177,11 +187,12 @@ async function recoverWhenDue(id: bigint, amount: bigint): Promise<void> {
   }
   const sent = await invoke(buyer, calls.recover(contractId, id));
   assert.equal(sent.value, amount);
-  log(`channel ${id}: ${usdc(amount)} back`, sent);
-  await checkBalances(`recover ${id}`, [[buyer, amount]]);
+  log(`channel ${name}: ${usdc(amount)} back`, sent);
 }
-await recoverWhenDue(a.id, left.a);
-await recoverWhenDue(b.id, left.b);
+const leftA = a.deposit - 100_000n;
+const leftB = b.deposit - 500_000n;
+await Promise.all([recoverWhenDue(a, leftA), recoverWhenDue(b, leftB)]);
+await checkBalances("recover", [[buyerA, leftA], [buyerB, leftB]]);
 
-assert.equal([...expected.values()].reduce((sum, units) => sum + units, 0n), 10_000_000n);
-console.log("\nEvery balance matched. What the buyer lost is what the providers were paid, to the last unit.");
+assert.equal([...expected.values()].reduce((sum, units) => sum + units, 0n), 20_000_000n);
+console.log("\nEvery balance matched. What the buyers lost is what the providers were paid, to the last unit.");

@@ -36,14 +36,14 @@ It builds the contract, runs the tests on the Rust code and again on the compile
 ./scripts/break-it.py   # needs Python 3; run check.sh first
 ```
 
-This one removes or weakens the contract's checks one at a time, in temporary copies, and confirms that a test fails each time. Today it catches 26 of 26.
+This one removes or weakens the contract's checks one at a time, in temporary copies, and confirms that a test fails each time. Today it catches 27 of 27.
 
 ### Check the deployed contract
 
 | | |
 |---|---|
-| Contract on testnet | [`CD777B3XHTAO7BJ5LYIZQAQO66T246622YCBIK535ZRTWN4URK2IAFLK`](https://stellar.expert/explorer/testnet/contract/CD777B3XHTAO7BJ5LYIZQAQO66T246622YCBIK535ZRTWN4URK2IAFLK) |
-| SHA-256 of its code | `081741a900f499bf05a8350f4572520d45379a23708bf1005d275107c13b5c97` |
+| Contract on testnet | [`CCDLDOG35XVFCRT7VRJ5FXYG54U7MZSZ42Z3YTGZS3KUAP67RMEZL3NC`](https://stellar.expert/explorer/testnet/contract/CCDLDOG35XVFCRT7VRJ5FXYG54U7MZSZ42Z3YTGZS3KUAP67RMEZL3NC) |
+| SHA-256 of its code | `e8cf6e00de70192651341d57546c364c16e3140a31e0e818c3ce09ef7aac3b83` |
 
 `check.sh` prints the hash of your own build. It matches with Rust 1.100.1 and Stellar CLI 30.1.0 on macOS (arm64). Other versions or systems can produce a different file from the same code.
 
@@ -61,24 +61,24 @@ Needs [Node.js](https://nodejs.org) 22.18+. No keys to set up: it creates its ow
 ```sh
 npm install
 npm test                    # key chain and vouchers, checked against the contract
-npm run testnet:payments    # about 2.5 minutes
+npm run testnet:payments    # about 1.5 minutes
 ```
 
-The last command opens two channels, pays, cheats and recovers on the real testnet. It compares USDC balances after every step and stops if one is off. These are the transactions of one run:
+The last command has two buyers open a channel each at the same moment, then pays, cheats and recovers on the real testnet. It compares USDC balances after every step and stops if one is off. These are the transactions of one run:
 
 | Step | Result | Transaction |
 |---|---|---|
-| Open: 3 blocks at 0.01 USDC | 0.03 deposited | [`907ed60f`](https://stellar.expert/explorer/testnet/tx/907ed60fb2781bbe11e73e3faab0c8aab1422e08eea52d9c418c2521cc454560) |
-| Open: 4 blocks at 0.025 USDC | 0.10 deposited | [`5edbe2dd`](https://stellar.expert/explorer/testnet/tx/5edbe2dd21845253a8e4cc07d3757d608404ec2ef60e227becc230a6a41ad22c) |
-| **Cheat:** claim with a fake key | Rejected | [`8c9d52da`](https://stellar.expert/explorer/testnet/tx/8c9d52da46a664953e71852dd1168e80d764c641c0354271813a8ef7dcb05615) |
-| **Cheat:** use a voucher from the other channel | Rejected | [`67a97c3a`](https://stellar.expert/explorer/testnet/tx/67a97c3a4cd6ab2a6180aff84f1abf7535c3a5426d9e9271b93987c2c1002923) |
-| Claim 1 block | 0.01 paid | [`621c1f08`](https://stellar.expert/explorer/testnet/tx/621c1f085a9348a32c7f82981e32a4bf2b08847dd9f00660f7a4e58191d7e634) |
-| Claim 2 blocks at once | 0.05 paid | [`c8351d7e`](https://stellar.expert/explorer/testnet/tx/c8351d7e2c10fef7c0cf408a93881e117d0ac3ef03d21b9e03628025eec9ef65) |
-| **Cheat:** collect the same block twice | Rejected | [`b9a8d7f3`](https://stellar.expert/explorer/testnet/tx/b9a8d7f3b9bc35c3f7ae534dfd710b9ca696f423e119fbd6835792e5f27cb776) |
-| Recover the first channel | 0.02 back | [`8d62305b`](https://stellar.expert/explorer/testnet/tx/8d62305b089239f86a724e5a758f3a6492cf91b4e341905e908b3697acc10e24) |
-| Recover the second channel | 0.05 back | [`18bfc59e`](https://stellar.expert/explorer/testnet/tx/18bfc59e290f19cbb2b5cc47b5f5006e17495be989c86e1158bd22dd607ac654) |
+| Buyer A opens: 3 blocks at 0.01 USDC | 0.03 deposited | [`597b3272`](https://stellar.expert/explorer/testnet/tx/597b3272721e02b3f5803159a93c942de8550247f5827ee233504ce35650583f) |
+| Buyer B opens in the same ledger: 4 blocks at 0.025 USDC | 0.10 deposited | [`f8b3f65d`](https://stellar.expert/explorer/testnet/tx/f8b3f65df578f0b83b7cb08a0c53ec847f093e6ddf23eee7b479d2ec4025352e) |
+| **Cheat:** claim with a fake key | Rejected | [`58b08f7c`](https://stellar.expert/explorer/testnet/tx/58b08f7ca153cbc1874262550f39e1bfacdf71178af003914743a51072a2cf54) |
+| **Cheat:** use a voucher from the other channel | Rejected | [`72203324`](https://stellar.expert/explorer/testnet/tx/7220332415bd6aaf741d156384fa0ca0a1b375611d480dd5d611c414c3c4a6ce) |
+| Claim 1 block | 0.01 paid | [`4245f283`](https://stellar.expert/explorer/testnet/tx/4245f2838a231c4a84587dd11074efd756aef892861f40a6cdd0d35f10bb67cf) |
+| Claim 2 blocks at once | 0.05 paid | [`4aa771d9`](https://stellar.expert/explorer/testnet/tx/4aa771d9d36653d2704697b7d42a8ca9a5404ccd9964b17d1624ddc93be8ab80) |
+| **Cheat:** collect the same block twice | Rejected | [`bb3f1136`](https://stellar.expert/explorer/testnet/tx/bb3f1136f6126d848686807925d170af49a395d200a1f1af23ae29038868d2f9) |
+| Buyer A recovers | 0.02 back | [`00d02978`](https://stellar.expert/explorer/testnet/tx/00d029781a6c2d9b37fcf43f05cfbc0d926c2c4af1a6d73d6eb0215b740e7885) |
+| Buyer B recovers | 0.05 back | [`8add2e7f`](https://stellar.expert/explorer/testnet/tx/8add2e7fe4f646562ccbd12de5f425163c59381212ff620bdf8f0f2260d71ad2) |
 
-The buyer started with 1 USDC and ended with 0.94. The providers were paid 0.01 and 0.05.
+Each buyer started with 1 USDC. They ended with 0.99 and 0.95, and the providers were paid 0.01 and 0.05.
 
 ### Provider server
 
@@ -140,13 +140,13 @@ sequenceDiagram
 
 | Function | Who signs | What it does |
 |---|---|---|
-| `open(terms)` | Buyer | Deposits `price_per_block × max_blocks` and returns the channel id |
+| `open(terms)` | Buyer | Deposits `price_per_block × max_blocks` and returns the channel id, the SHA-256 of the terms. The same terms cannot open twice |
 | `claim(id, blocks, signature, key)` | Provider | Before the deadline, pays the new blocks and publishes the key |
 | `recover(id)` | Buyer | From the deadline on, returns what was not claimed |
 | `get(id)` | Nobody | Reads a channel |
 | `voucher_message(id, blocks)` | Nobody | Returns the exact bytes a voucher signs |
 
-A voucher signs 103 bytes: the tag `quarkpay/voucher/v1`, the network id, the contract address as XDR, the channel id (`u64`) and the block count (`u32`), both big endian. It is not valid on another network, contract or channel.
+A voucher signs 127 bytes: the tag `quarkpay/voucher/v1`, the network id, the contract address as XDR, the channel id (32 bytes) and the block count (`u32`, big endian). It is not valid on another network, contract or channel.
 
 A channel has at most 1,000 blocks and lasts at most 7 days. Claiming all 1,000 blocks at once takes about 9.1 million CPU instructions in the local test environment.
 
@@ -155,7 +155,6 @@ A channel has at most 1,000 blocks and lasts at most 7 days. Claiming all 1,000 
 - **Quality.** The contract proves that the key is right, not that the text is. A provider can encrypt garbage or a wrong answer. The buyer finds out when the block opens and stops there, so with one voucher per block the loss is one block.
 - **The provider's last block.** A buyer can receive an encrypted block and never sign for it. The buyer cannot read it, but the provider already spent the compute.
 - **Late claims.** A claim sent close to the deadline can fail after its key is already visible. Providers must simulate first and leave time to spare.
-- **Two opens at the same moment.** They can get the same channel id, and then one of the transactions fails. No deposit is lost, but that buyer has to try again. [Issue #26](https://github.com/emanuelbenavile/quarkpay/issues/26).
 - **Reused anchors.** The contract does not reject an anchor used before. A provider must serve only one channel per anchor, because keys published in one open the other.
 - **Unknown tokens.** The buyer chooses the token. Providers must check the token, price and deadline on chain before serving. Tokens that charge a fee on transfer are not supported.
 

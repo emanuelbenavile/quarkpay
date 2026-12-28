@@ -22,7 +22,7 @@ export class Rejected extends Error {
 
 export const providerAddress = (env: Env) => Keypair.fromSecret(env.PROVIDER_SECRET).publicKey();
 
-export async function readChannel(env: Env, id: bigint): Promise<Channel> {
+export async function readChannel(env: Env, id: Uint8Array): Promise<Channel> {
   const tx = new TransactionBuilder(new Account(NOBODY, "0"), options(env.NETWORK_PASSPHRASE))
     .addOperation(calls.get(contractId, id))
     .setTimeout(60)
@@ -66,7 +66,7 @@ async function simulate(server: rpc.Server, tx: Transaction): Promise<rpc.Api.Si
 // second, so the first use happens here, with a key and a claim worth nothing.
 function warmUp(): void {
   const keys = Keypair.fromRawEd25519Seed(new Uint8Array(32));
-  const claim: Claim = { id: 0n, blocks: 1, signature: new Uint8Array(64), key: new Uint8Array(32) };
+  const claim: Claim = { id: new Uint8Array(32), blocks: 1, signature: new Uint8Array(64), key: new Uint8Array(32) };
   const tx = new TransactionBuilder(new Account(keys.publicKey(), "0"), options("warm up"))
     .addOperation(calls.claim(contractId, claim))
     .setTimeout(60)
@@ -78,6 +78,6 @@ function warmUp(): void {
   }).build();
   ready.sign(keys);
   ready.toXDR();
-  scValToNative(nativeToScVal({ terms: { anchor: claim.key, deadline: claim.id } }));
+  scValToNative(nativeToScVal({ terms: { anchor: claim.key, deadline: 0n } }));
 }
 warmUp();
