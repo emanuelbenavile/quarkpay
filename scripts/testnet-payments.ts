@@ -2,114 +2,18 @@
 // balances after every step. It creates new accounts on each run and stops
 // with an error if any number is off.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
-import {
-  Account, Address, Asset, BASE_FEE, Keypair, Networks, Operation, rpc, scValToNative, type Transaction,
-  TransactionBuilder, xdr,
-} from "@stellar/stellar-sdk";
+import { Address, Keypair, Operation, rpc, xdr } from "@stellar/stellar-sdk";
 import { type Channel, type Claim, calls, claimArgs, ContractError, type Terms } from "../protocol/channel.ts";
 import { anchorOf, hashTimes, keyOf, newLastKey } from "../protocol/keychain.ts";
 import { signVoucher, voucherMessage } from "../protocol/voucher.ts";
-
-const USDC = new Asset("USDC", "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5");
-const passphrase = Networks.TESTNET;
-const server = withRetries(new rpc.Server("https://soroban-testnet.stellar.org"));
-const deployment = new URL("../deployments/testnet.json", import.meta.url);
-const contractId: string = JSON.parse(await readFile(deployment, "utf8")).contract;
+import {
+  balance, build, buyUsdc, contractId, errorOf, invoke, link, newParty, type Party, passphrase, read, type Sent,
+  simulate, submit, trustUsdc, USDC, usdc,
+} from "./testnet.ts";
 
 /** How long the channels stay open: enough for every claim, short enough to wait for. */
 const OPEN_SECONDS = 60;
-
-interface Party {
-  name: string;
-  keys: Keypair;
-  account: Account;
-}
-
-interface Sent {
-  hash: string;
-  ledger: number;
-  value: unknown;
-}
-
-let lastLedger = 0;
-
-/**
- * Repeats a call when the connection drops, never when the network answers.
- * Sending the same signed transaction twice is safe: it can only enter once.
- */
-function withRetries(target: rpc.Server): rpc.Server {
-  return new Proxy(target, {
-    get(object, name, proxy) {
-      const member: unknown = Reflect.get(object, name, proxy);
-      if (typeof member !== "function") return member;
-      return async (...args: unknown[]) => {
-        for (let attempt = 1; ; attempt++) {
-          try {
-            return await member.apply(object, args);
-          } catch (error) {
-            const dropped = error instanceof Error && /fetch failed|timeout|terminated/i.test(error.message);
-            if (!dropped || attempt === 6) throw error;
-            await sleep(attempt * 500);
-          }
-        }
-      };
-    },
-  });
-}
-
-// ---------------------------------------------------------------- sending
-
-function build(from: Party, ...operations: xdr.Operation[]): Transaction {
-  const builder = new TransactionBuilder(from.account, { fee: String(Number(BASE_FEE) * 100), networkPassphrase: passphrase });
-  for (const operation of operations) builder.addOperation(operation);
-  return builder.setTimeout(60).build();
-}
-
-/** Signs, sends and waits. Says whether the network accepted it or not. */
-async function submit(from: Party, tx: Transaction): Promise<Sent & { ok: boolean }> {
-  tx.sign(from.keys);
-  let sent = await server.sendTransaction(tx);
-  for (let i = 0; sent.status === "TRY_AGAIN_LATER" && i < 5; i++) {
-    await sleep(2_000);
-    sent = await server.sendTransaction(tx);
-  }
-  assert.ok(sent.status === "PENDING" || sent.status === "DUPLICATE", `${from.name}: not sent, ${sent.status}`);
-  const done = await server.pollTransaction(sent.hash, { attempts: 40, sleepStrategy: () => 1_000 });
-  assert.notEqual(done.status, rpc.Api.GetTransactionStatus.NOT_FOUND, `${from.name}: ${sent.hash} never arrived`);
-  if (done.status === rpc.Api.GetTransactionStatus.NOT_FOUND) throw new Error("unreachable");
-  lastLedger = Math.max(lastLedger, done.ledger);
-  const ok = done.status === rpc.Api.GetTransactionStatus.SUCCESS;
-  const value = ok && done.returnValue ? scValToNative(done.returnValue) : undefined;
-  return { ok, hash: sent.hash, ledger: done.ledger, value };
-}
-
-async function classic(from: Party, ...operations: xdr.Operation[]): Promise<Sent> {
-  const sent = await submit(from, build(from, ...operations));
-  assert.ok(sent.ok, `${from.name}: ${link(sent.hash)} failed`);
-  return sent;
-}
-
-/** Simulates without touching the sequence number of the account. */
-async function simulate(from: Party, operation: xdr.Operation) {
-  const copy = { ...from, account: new Account(from.keys.publicKey(), from.account.sequenceNumber()) };
-  return server.simulateTransaction(build(copy, operation));
-}
-
-async function read(from: Party, operation: xdr.Operation): Promise<unknown> {
-  const simulation = await simulate(from, operation);
-  assert.ok(rpc.Api.isSimulationSuccess(simulation) && simulation.result, `read failed: ${errorOf(simulation)}`);
-  return scValToNative(simulation.result.retval);
-}
-
-async function invoke(from: Party, operation: xdr.Operation): Promise<Sent> {
-  const simulation = await simulate(from, operation);
-  assert.ok(rpc.Api.isSimulationSuccess(simulation), `${from.name}: rejected, ${errorOf(simulation)}`);
-  const sent = await submit(from, rpc.assembleTransaction(build(from, operation), simulation).build());
-  assert.ok(sent.ok, `${from.name}: ${link(sent.hash)} failed`);
-  return sent;
-}
 
 /**
  * Sends a claim that the simulator rejects, as a cheater with their own tools
@@ -150,27 +54,7 @@ async function reason(from: Party, claim: Claim): Promise<string> {
   return errorOf(simulation);
 }
 
-function errorOf(simulation: rpc.Api.SimulateTransactionResponse): string {
-  if (!rpc.Api.isSimulationError(simulation)) return "";
-  const code = /Error\(Contract, #(\d+)\)/.exec(simulation.error)?.[1];
-  if (code) return `#${code}`;
-  return simulation.error.includes("Error(Crypto") ? "bad signature" : simulation.error.slice(0, 300);
-}
-
 // ---------------------------------------------------------------- balances
-
-const link = (hash: string) => `https://stellar.expert/explorer/testnet/tx/${hash}`;
-const usdc = (units: bigint) => `${units / 10_000_000n}.${String(units % 10_000_000n).padStart(7, "0")}`;
-
-async function balance(party: Party): Promise<bigint> {
-  // The public RPC has several nodes: wait for one that saw our last transaction.
-  for (let i = 0; i < 20; i++) {
-    const answer = await server.getAssetBalance(party.keys.publicKey(), USDC, passphrase);
-    if (answer.latestLedger >= lastLedger && answer.balanceEntry) return BigInt(answer.balanceEntry.amount);
-    await sleep(1_000);
-  }
-  throw new Error(`no up to date balance for ${party.name}`);
-}
 
 const parties: Party[] = [];
 const expected = new Map<Party, bigint>();
@@ -189,26 +73,10 @@ function log(what: string, sent: Sent): void {
 
 // ---------------------------------------------------------------- the run
 
-async function newParty(name: string): Promise<Party> {
-  const keys = Keypair.random();
-  await server.fundAddress(keys.publicKey()).catch(async (error: unknown) => {
-    // A repeated request fails if the first one did create the account.
-    await server.getAccount(keys.publicKey()).catch(() => { throw error; });
-  });
-  return { name, keys, account: await server.getAccount(keys.publicKey()) };
-}
-
 console.log(`Contract ${contractId}\n\n1. New accounts, with USDC bought on the testnet exchange`);
 parties.push(...(await Promise.all(["buyer", "provider A", "provider B"].map(newParty))));
 const [buyer, providerA, providerB] = parties as [Party, Party, Party];
-const trust = Operation.changeTrust({ asset: USDC });
-await Promise.all([
-  classic(buyer, trust, Operation.pathPaymentStrictReceive({
-    sendAsset: Asset.native(), sendMax: "50", destination: buyer.keys.publicKey(), destAsset: USDC, destAmount: "1", path: [],
-  })),
-  classic(providerA, trust),
-  classic(providerB, trust),
-]);
+await Promise.all([buyUsdc(buyer), trustUsdc(providerA), trustUsdc(providerB)]);
 await checkBalances("start", [[buyer, 10_000_000n], [providerA, 0n], [providerB, 0n]]);
 
 console.log("\n2. Two channels with different prices and anchors");

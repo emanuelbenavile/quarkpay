@@ -7,15 +7,19 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "check": "tsc --noEmit",
+    "check": "tsc --noEmit && wrangler types server/worker-configuration.d.ts -c server/wrangler.jsonc && tsc --noEmit -p server",
     "test": "node --test 'protocol/*.test.ts'",
-    "testnet:payments": "node scripts/testnet-payments.ts"
+    "server": "wrangler dev -c server/wrangler.jsonc",
+    "server:account": "node scripts/provider-account.ts",
+    "testnet:payments": "node scripts/testnet-payments.ts",
+    "testnet:worker": "node scripts/testnet-worker.ts"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
-    "typescript": "^7.1.2"
+    "typescript": "^7.1.2",
+    "wrangler": "^4.177.0"
   }
 }

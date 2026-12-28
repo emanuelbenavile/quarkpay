@@ -15,7 +15,8 @@ A Stellar contract where an AI provider can only collect for a block of an answe
 | Contract: open, claim, recover | Done, tested on the compiled file |
 | Testnet deployment | Done, and the code on chain has the same hash as the local build |
 | Payments and cheats on testnet | Done, every balance checked. [Transactions below](#payments-on-testnet) |
-| Provider server that encrypts a real model's answer | Not built |
+| Provider server: reads channels and claims on testnet | Runs locally, not published yet. [How to run it](#provider-server) |
+| Provider server: encrypts a real model's answer | Not built |
 | Web page to ask, pay, read and recover | Not built |
 
 Nothing here is audited. Do not use it with real money.
@@ -78,6 +79,29 @@ The last command opens two channels, pays, cheats and recovers on the real testn
 | Recover the second channel | 0.05 back | [`18bfc59e`](https://stellar.expert/explorer/testnet/tx/18bfc59e290f19cbb2b5cc47b5f5006e17495be989c86e1158bd22dd607ac654) |
 
 The buyer started with 1 USDC and ended with 0.94. The providers were paid 0.01 and 0.05.
+
+### Provider server
+
+A Cloudflare Worker that reads channels and claims with the provider's account. It runs on your machine, without a Cloudflare account.
+
+```sh
+npm run server:account    # once: creates the provider's testnet account
+npm run server            # leave it running
+npm run testnet:worker    # in another terminal, about 20 seconds
+```
+
+The last command opens a channel, reads it through the server, sends a fake key that must be refused, and then checks that a real claim adds exactly 0.01 USDC to the provider's balance.
+
+| Request | Answer |
+|---|---|
+| `GET /provider` | The contract and the provider's address |
+| `GET /channels/:id` | The channel, read from the contract |
+| `POST /claims` | `202` and the transaction hash, or `422` and the contract's error code. A claim that the contract would reject is not sent |
+
+| Variable | Used for |
+|---|---|
+| `PROVIDER_SECRET` | The provider's secret key. `server:account` writes it to `server/.dev.vars`, which git ignores |
+| `WORKER_URL` | Optional. Server that `testnet:worker` checks. Default: `http://localhost:8787` |
 
 ## How it works
 
