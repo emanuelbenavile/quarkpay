@@ -14,7 +14,7 @@ A Stellar contract where an AI provider can only collect for a block of an answe
 |---|---|
 | Contract: open, claim, recover | Done, tested on the compiled file |
 | Testnet deployment | Done, and the code on chain has the same hash as the local build |
-| Payments on testnet | **Not yet.** So far they only run in the tests |
+| Payments and cheats on testnet | Done, every balance checked. [Transactions below](#payments-on-testnet) |
 | Provider server that encrypts a real model's answer | Not built |
 | Web page to ask, pay, read and recover | Not built |
 
@@ -52,6 +52,32 @@ To deploy your own copy, run `./scripts/deploy-testnet.sh`. It creates a test ac
 |---|---|
 | `STELLAR` | Optional. Path to another Stellar CLI binary |
 | `IDENTITY` | Optional. Stellar CLI identity that deploys. Default: `quarkpay-deployer` |
+
+### Payments on testnet
+
+Needs [Node.js](https://nodejs.org) 22.18+. No keys to set up: it creates its own accounts and buys test USDC.
+
+```sh
+npm install
+npm test                    # key chain and vouchers, checked against the contract
+npm run testnet:payments    # about 2.5 minutes
+```
+
+The last command opens two channels, pays, cheats and recovers on the real testnet. It compares USDC balances after every step and stops if one is off. These are the transactions of one run:
+
+| Step | Result | Transaction |
+|---|---|---|
+| Open: 3 blocks at 0.01 USDC | 0.03 deposited | [`907ed60f`](https://stellar.expert/explorer/testnet/tx/907ed60fb2781bbe11e73e3faab0c8aab1422e08eea52d9c418c2521cc454560) |
+| Open: 4 blocks at 0.025 USDC | 0.10 deposited | [`5edbe2dd`](https://stellar.expert/explorer/testnet/tx/5edbe2dd21845253a8e4cc07d3757d608404ec2ef60e227becc230a6a41ad22c) |
+| **Cheat:** claim with a fake key | Rejected | [`8c9d52da`](https://stellar.expert/explorer/testnet/tx/8c9d52da46a664953e71852dd1168e80d764c641c0354271813a8ef7dcb05615) |
+| **Cheat:** use a voucher from the other channel | Rejected | [`67a97c3a`](https://stellar.expert/explorer/testnet/tx/67a97c3a4cd6ab2a6180aff84f1abf7535c3a5426d9e9271b93987c2c1002923) |
+| Claim 1 block | 0.01 paid | [`621c1f08`](https://stellar.expert/explorer/testnet/tx/621c1f085a9348a32c7f82981e32a4bf2b08847dd9f00660f7a4e58191d7e634) |
+| Claim 2 blocks at once | 0.05 paid | [`c8351d7e`](https://stellar.expert/explorer/testnet/tx/c8351d7e2c10fef7c0cf408a93881e117d0ac3ef03d21b9e03628025eec9ef65) |
+| **Cheat:** collect the same block twice | Rejected | [`b9a8d7f3`](https://stellar.expert/explorer/testnet/tx/b9a8d7f3b9bc35c3f7ae534dfd710b9ca696f423e119fbd6835792e5f27cb776) |
+| Recover the first channel | 0.02 back | [`8d62305b`](https://stellar.expert/explorer/testnet/tx/8d62305b089239f86a724e5a758f3a6492cf91b4e341905e908b3697acc10e24) |
+| Recover the second channel | 0.05 back | [`18bfc59e`](https://stellar.expert/explorer/testnet/tx/18bfc59e290f19cbb2b5cc47b5f5006e17495be989c86e1158bd22dd607ac654) |
+
+The buyer started with 1 USDC and ended with 0.94. The providers were paid 0.01 and 0.05.
 
 ## How it works
 
@@ -105,6 +131,7 @@ A channel has at most 1,000 blocks and lasts at most 7 days. Claiming all 1,000 
 - **Quality.** The contract proves that the key is right, not that the text is. A provider can encrypt garbage or a wrong answer. The buyer finds out when the block opens and stops there, so with one voucher per block the loss is one block.
 - **The provider's last block.** A buyer can receive an encrypted block and never sign for it. The buyer cannot read it, but the provider already spent the compute.
 - **Late claims.** A claim sent close to the deadline can fail after its key is already visible. Providers must simulate first and leave time to spare.
+- **Two opens at the same moment.** They can get the same channel id, and then one of the transactions fails. No deposit is lost, but that buyer has to try again. [Issue #26](https://github.com/emanuelbenavile/quarkpay/issues/26).
 - **Reused anchors.** The contract does not reject an anchor used before. A provider must serve only one channel per anchor, because keys published in one open the other.
 - **Unknown tokens.** The buyer chooses the token. Providers must check the token, price and deadline on chain before serving. Tokens that charge a fee on transfer are not supported.
 
