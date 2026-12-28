@@ -6,15 +6,14 @@ const TAG = new TextEncoder().encode("quarkpay/voucher/v1");
 export function voucherMessage(
   networkPassphrase: string,
   contractId: string,
-  channelId: bigint,
+  channelId: Uint8Array,
   blocks: number,
 ): Uint8Array {
   const network = hash(new TextEncoder().encode(networkPassphrase));
   const contract = Address.fromString(contractId).toScVal().toXDR();
-  const numbers = new DataView(new ArrayBuffer(12));
-  numbers.setBigUint64(0, channelId);
-  numbers.setUint32(8, blocks);
-  return concat(TAG, network, contract, new Uint8Array(numbers.buffer));
+  const count = new DataView(new ArrayBuffer(4));
+  count.setUint32(0, blocks);
+  return concat(TAG, network, contract, channelId, new Uint8Array(count.buffer));
 }
 
 /** Signs "I pay for the first `blocks` blocks of this channel". */
@@ -22,7 +21,7 @@ export function signVoucher(
   sessionKey: Keypair,
   networkPassphrase: string,
   contractId: string,
-  channelId: bigint,
+  channelId: Uint8Array,
   blocks: number,
 ): Uint8Array {
   return sessionKey.sign(voucherMessage(networkPassphrase, contractId, channelId, blocks));

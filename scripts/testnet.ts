@@ -102,10 +102,15 @@ export async function read(from: Party, operation: xdr.Operation): Promise<unkno
   return scValToNative(simulation.result.retval);
 }
 
-export async function invoke(from: Party, operation: xdr.Operation): Promise<Sent> {
+/** Simulates a call and returns it ready to sign. */
+export async function prepare(from: Party, operation: xdr.Operation): Promise<Transaction> {
   const simulation = await simulate(from, operation);
   assert.ok(rpc.Api.isSimulationSuccess(simulation), `${from.name}: rejected, ${errorOf(simulation)}`);
-  const sent = await submit(from, rpc.assembleTransaction(build(from, operation), simulation).build());
+  return rpc.assembleTransaction(build(from, operation), simulation).build();
+}
+
+export async function invoke(from: Party, operation: xdr.Operation): Promise<Sent> {
+  const sent = await submit(from, await prepare(from, operation));
   assert.ok(sent.ok, `${from.name}: ${link(sent.hash)} failed`);
   return sent;
 }

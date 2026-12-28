@@ -52,8 +52,7 @@ pub struct Channel {
 #[contracttype]
 #[derive(Clone)]
 pub enum DataKey {
-    NextId,
-    Channel(u64),
+    Channel(BytesN<32>),
 }
 
 #[contracterror]
@@ -70,12 +69,13 @@ pub enum Error {
     Expired = 8,
     NotExpired = 9,
     WrongKey = 10,
+    ChannelExists = 11,
 }
 
 #[contractevent]
 pub struct Opened {
     #[topic]
-    pub id: u64,
+    pub id: BytesN<32>,
     #[topic]
     pub buyer: Address,
     #[topic]
@@ -91,7 +91,7 @@ pub struct Opened {
 #[contractevent]
 pub struct KeyRevealed {
     #[topic]
-    pub id: u64,
+    pub id: BytesN<32>,
     pub blocks: u32,
     pub key: BytesN<32>,
     pub paid: i128,
@@ -100,7 +100,7 @@ pub struct KeyRevealed {
 #[contractevent]
 pub struct Recovered {
     #[topic]
-    pub id: u64,
+    pub id: BytesN<32>,
     pub amount: i128,
 }
 
@@ -109,8 +109,11 @@ pub struct ChannelContract;
 
 #[contractimpl]
 impl ChannelContract {
-    /// Deposits `price_per_block * max_blocks` from the buyer and returns the channel id.
-    pub fn open(env: Env, terms: Terms) -> Result<u64, Error> {
+    /// Deposits `price_per_block * max_blocks` from the buyer and returns the
+    /// channel id, `sha256` of the terms as XDR. With no shared counter, buyers
+    /// can open at the same moment. An id is never used twice: `recover` deletes
+    /// a channel only from its deadline on, when `open` rejects those terms.
+    pub fn open(env: Env, terms: Terms) -> Result<BytesN<32>, Error> {
         terms.buyer.require_auth();
         if terms.price_per_block <= 0 {
             return Err(Error::InvalidPrice);
@@ -127,10 +130,11 @@ impl ChannelContract {
             .checked_mul(terms.max_blocks as i128)
             .ok_or(Error::DepositOverflow)?;
 
-        let id: u64 = env.storage().instance().get(&DataKey::NextId).unwrap_or(0);
-        env.storage().instance().set(&DataKey::NextId, &(id + 1));
-
-        let key = DataKey::Channel(id);
+        let id = env.crypto().sha256(&terms.clone().to_xdr(&env)).to_bytes();
+        let key = DataKey::Channel(id.clone());
+        if env.storage().persistent().has(&key) {
+            return Err(Error::ChannelExists);
+        }
         let channel = Channel {
             last_key: terms.anchor.clone(),
             claimed_blocks: 0,
@@ -146,7 +150,7 @@ impl ChannelContract {
             &deposit,
         );
         Opened {
-            id,
+            id: id.clone(),
             buyer: terms.buyer,
             provider: terms.provider,
             anchor: terms.anchor,
@@ -162,12 +166,12 @@ impl ChannelContract {
     /// publishes `key`. Either both happen or neither does. Returns the payment.
     pub fn claim(
         env: Env,
-        id: u64,
+        id: BytesN<32>,
         blocks: u32,
         signature: BytesN<64>,
         key: BytesN<32>,
     ) -> Result<i128, Error> {
-        let mut channel = load(&env, id)?;
+        let mut channel = load(&env, &id)?;
         channel.terms.provider.require_auth();
         if env.ledger().timestamp() >= channel.terms.deadline {
             return Err(Error::Expired);
@@ -181,7 +185,7 @@ impl ChannelContract {
         // Panics when the signature is not valid.
         env.crypto().ed25519_verify(
             &channel.terms.session_key,
-            &Self::voucher_message(env.clone(), id, blocks),
+            &Self::voucher_message(env.clone(), id.clone(), blocks),
             &signature,
         );
 
@@ -198,7 +202,7 @@ impl ChannelContract {
         channel.claimed_blocks = blocks;
         env.storage()
             .persistent()
-            .set(&DataKey::Channel(id), &channel);
+            .set(&DataKey::Channel(id.clone()), &channel);
 
         let paid = channel.terms.price_per_block * new_blocks as i128;
         TokenClient::new(&env, &channel.terms.token).transfer(
@@ -218,13 +222,15 @@ impl ChannelContract {
 
     /// From the deadline on, returns to the buyer everything that was not
     /// claimed and deletes the channel. Returns the amount.
-    pub fn recover(env: Env, id: u64) -> Result<i128, Error> {
-        let channel = load(&env, id)?;
+    pub fn recover(env: Env, id: BytesN<32>) -> Result<i128, Error> {
+        let channel = load(&env, &id)?;
         channel.terms.buyer.require_auth();
         if env.ledger().timestamp() < channel.terms.deadline {
             return Err(Error::NotExpired);
         }
-        env.storage().persistent().remove(&DataKey::Channel(id));
+        env.storage()
+            .persistent()
+            .remove(&DataKey::Channel(id.clone()));
 
         let left = channel.terms.max_blocks - channel.claimed_blocks;
         let amount = channel.terms.price_per_block * left as i128;
@@ -239,26 +245,26 @@ impl ChannelContract {
         Ok(amount)
     }
 
-    pub fn get(env: Env, id: u64) -> Result<Channel, Error> {
-        load(&env, id)
+    pub fn get(env: Env, id: BytesN<32>) -> Result<Channel, Error> {
+        load(&env, &id)
     }
 
     /// Exact bytes the session key signs: tag, network id, this contract's
-    /// address as XDR, channel id and block count (both big endian).
-    pub fn voucher_message(env: Env, id: u64, blocks: u32) -> Bytes {
+    /// address as XDR, channel id and block count (big endian).
+    pub fn voucher_message(env: Env, id: BytesN<32>, blocks: u32) -> Bytes {
         let mut message = Bytes::from_slice(&env, VOUCHER_TAG);
         message.append(&env.ledger().network_id().into());
         message.append(&env.current_contract_address().to_xdr(&env));
-        message.extend_from_array(&id.to_be_bytes());
+        message.append(&id.into());
         message.extend_from_array(&blocks.to_be_bytes());
         message
     }
 }
 
-fn load(env: &Env, id: u64) -> Result<Channel, Error> {
+fn load(env: &Env, id: &BytesN<32>) -> Result<Channel, Error> {
     env.storage()
         .persistent()
-        .get(&DataKey::Channel(id))
+        .get(&DataKey::Channel(id.clone()))
         .ok_or(Error::ChannelNotFound)
 }
 

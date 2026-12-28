@@ -9,8 +9,8 @@ export default {
         return json({ contract: contractId, provider: providerAddress(env) });
       }
 
-      const id = /^\/channels\/(\d{1,19})$/.exec(pathname)?.[1];
-      if (request.method === "GET" && id) return json(await readChannel(env, BigInt(id)));
+      const id = /^\/channels\/([0-9a-f]{64})$/.exec(pathname)?.[1];
+      if (request.method === "GET" && id) return json(await readChannel(env, fromHex(id)));
 
       if (request.method === "POST" && pathname === "/claims") {
         const claim = parseClaim(await request.text());
@@ -30,11 +30,11 @@ function parseClaim(body: string): Claim | undefined {
   if (body.length > 1_000) return undefined;
   try {
     const { id, blocks, signature, key } = JSON.parse(body) as Record<string, unknown>;
-    if (typeof id !== "string" || !/^\d{1,19}$/.test(id)) return undefined;
+    if (typeof id !== "string" || !/^[0-9a-f]{64}$/.test(id)) return undefined;
     if (typeof blocks !== "number" || !Number.isInteger(blocks) || blocks < 1 || blocks > 1_000) return undefined;
     if (typeof signature !== "string" || !/^[0-9a-f]{128}$/.test(signature)) return undefined;
     if (typeof key !== "string" || !/^[0-9a-f]{64}$/.test(key)) return undefined;
-    return { id: BigInt(id), blocks, signature: fromHex(signature), key: fromHex(key) };
+    return { id: fromHex(id), blocks, signature: fromHex(signature), key: fromHex(key) };
   } catch {
     return undefined;
   }
