@@ -1,0 +1,10 @@
+target/
+node_modules/
+.env
+.env.*
+!.env.example
+.DS_Store
+.stellar/
+CLAUDE.md
+# Working notes in Spanish, kept local
+diagramas/
