@@ -13,7 +13,8 @@ A Stellar contract where an AI provider can only collect for a block of an answe
 | Part | State |
 |---|---|
 | Contract: open, claim, recover | Done, tested on the compiled file |
-| Testnet deployment | **Not yet.** No contract ID to check so far |
+| Testnet deployment | Done, and the code on chain has the same hash as the local build |
+| Payments on testnet | **Not yet.** So far they only run in the tests |
 | Provider server that encrypts a real model's answer | Not built |
 | Web page to ask, pay, read and recover | Not built |
 
@@ -21,7 +22,7 @@ Nothing here is audited. Do not use it with real money.
 
 ## How to run
 
-Needs [Rust](https://rustup.rs) 1.91+ with the `wasm32v1-none` target, and [Stellar CLI](https://developers.stellar.org/docs/tools/cli/install-cli) 30+. No keys, accounts or environment variables.
+Needs [Rust](https://rustup.rs) 1.91+ with the `wasm32v1-none` target, and [Stellar CLI](https://developers.stellar.org/docs/tools/cli/install-cli) 30+. No keys, accounts or environment variables to build and test.
 
 ```sh
 rustup target add wasm32v1-none
@@ -36,9 +37,21 @@ It builds the contract, runs the tests on the Rust code and again on the compile
 
 This one removes or weakens the contract's checks one at a time, in temporary copies, and confirms that a test fails each time. Today it catches 26 of 26.
 
+### Check the deployed contract
+
+| | |
+|---|---|
+| Contract on testnet | [`CD777B3XHTAO7BJ5LYIZQAQO66T246622YCBIK535ZRTWN4URK2IAFLK`](https://stellar.expert/explorer/testnet/contract/CD777B3XHTAO7BJ5LYIZQAQO66T246622YCBIK535ZRTWN4URK2IAFLK) |
+| SHA-256 of its code | `081741a900f499bf05a8350f4572520d45379a23708bf1005d275107c13b5c97` |
+
+`check.sh` prints the hash of your own build. It matches with Rust 1.100.1 and Stellar CLI 30.1.0 on macOS (arm64). Other versions or systems can produce a different file from the same code.
+
+To deploy your own copy, run `./scripts/deploy-testnet.sh`. It creates a test account the first time, deploys, and stops if the code on chain is not the file you built.
+
 | Variable | Used for |
 |---|---|
 | `STELLAR` | Optional. Path to another Stellar CLI binary |
+| `IDENTITY` | Optional. Stellar CLI identity that deploys. Default: `quarkpay-deployer` |
 
 ## How it works
 
