@@ -10,7 +10,7 @@ import { Link } from "./router.tsx";
 import { median, useRuns } from "./runs.ts";
 import { TakeBack } from "./takeback.tsx";
 import { chartOf, type Period, PERIODS, salesOf, totalsOf, type View, viewOf } from "./usage.ts";
-import { GOOGLE, useWallet, type Way } from "./wallet.ts";
+import { byPrivy, PRIVY, useWallet, type Way } from "./wallet.ts";
 import { Copy } from "./copy-button.tsx";
 import { CLIENT, PROXY } from "./snippets.ts";
 
@@ -61,7 +61,7 @@ export function Console({ path }: { path: string }) {
         </header>
         {error !== undefined && <p className="notice" role="alert">{explain(error, "en")} The console tries again every few seconds.</p>}
         {!session.testnet && <p className="notice" role="alert">{session.account.name} is on another network. Switch it to Testnet to ask or to take money back.</p>}
-        <Funds key={wallet.address} wallet={wallet} silent={session.account.id === "google"} always={current.title === "Playground"}>
+        <Funds key={wallet.address} wallet={wallet} silent={byPrivy(session.account.id)} always={current.title === "Playground"}>
           {(money) => snapshot ? (
             <Suspense fallback={<p className="notice">Opening…</p>}>
               <current.page snapshot={snapshot} wallet={wallet} money={money} />
@@ -90,11 +90,11 @@ function Gate({ busy, error, connect }: { busy?: Way; error?: string; connect: (
       <main>
         <Link href="/" className="brand" aria-label="QuarkPay"><Logotype /></Link>
         <h1>Sign in to the console</h1>
-        <p>Your deposits, your payments and what comes back to you live in a Stellar account. {GOOGLE
-          ? "Bring your own, or get one with Google."
+        <p>Your deposits, your payments and what comes back to you live in a Stellar account. {PRIVY
+          ? "Bring your own, or get one when you sign in."
           : "Connecting shares its address and nothing else."}</p>
         <div className="ways">
-          {GOOGLE && (
+          {PRIVY && (
             <>
               <button type="button" className="button dark" disabled={busy !== undefined} onClick={() => connect("google")}>
                 <GoogleMark />{busy === "google" ? "Signing in…" : "Continue with Google"}
@@ -102,10 +102,18 @@ function Gate({ busy, error, connect }: { busy?: Way; error?: string; connect: (
               <p className="or">or</p>
             </>
           )}
-          <button type="button" className={GOOGLE ? "button second" : "button dark"} disabled={busy !== undefined} onClick={() => connect("wallet")}>
-            {busy === "wallet" ? "Choose your wallet" : "Connect wallet"}
+          <button type="button" className={PRIVY ? "button second" : "button dark"} disabled={busy !== undefined} onClick={() => connect("wallet")}>
+            {busy === "wallet" ? "Choose your wallet" : PRIVY ? "Connect a Stellar wallet" : "Connect wallet"}
           </button>
           <p className="note">Varial (formerly Freighter), xBull, LOBSTR, Albedo and more</p>
+          {PRIVY && (
+            <>
+              <button type="button" className="button second" disabled={busy !== undefined} onClick={() => connect("other")}>
+                {busy === "other" ? "Choose your wallet" : "Use a wallet from another network"}
+              </button>
+              <p className="note">MetaMask, Phantom and more. You sign a message and get a Stellar wallet. Your money there stays there.</p>
+            </>
+          )}
         </div>
         {error && <p role="alert">{error}</p>}
         <p className="note">

@@ -4,18 +4,20 @@ import type { Connected } from "./wallets.ts";
 
 const KEY = "quarkpay/wallet";
 
-export type Way = "google" | "wallet";
+/** Google and the wallets of other networks go through Privy. Stellar wallets connect on their own. */
+export type Way = "google" | "other" | "wallet";
 
 // Only the console needs them, and only the one somebody chooses.
-const google = () => import("./google.tsx");
+const privy = () => import("./privy.tsx");
 const kit = () => import("./wallets.ts");
-const signerOf = (id: string) => (id === "google" ? google() : kit());
+export const byPrivy = (id: string) => id === "google" || id === "other";
+const signerOf = (id: string) => (byPrivy(id) ? privy() : kit());
 
-/** Without an app ID from Privy there is no Google button, and wallets work the same. */
-export const GOOGLE = Boolean(import.meta.env.VITE_PRIVY_APP_ID);
+/** Without an app ID from Privy only Stellar wallets can come in, and they work the same. */
+export const PRIVY = Boolean(import.meta.env.VITE_PRIVY_APP_ID);
 
 /** Google sends the person back to this page with a code that Privy reads and removes. */
-const returning = () => GOOGLE && new URLSearchParams(location.search).has("privy_oauth_code");
+const returning = () => PRIVY && new URLSearchParams(location.search).has("privy_oauth_code");
 
 export type Session =
   | { status: "out"; busy?: Way; error?: string }
@@ -73,11 +75,11 @@ export function useWallet() {
   }, []);
 
   useEffect(() => {
-    if (returning()) void settle("google", async () => (await google()).finish());
+    if (returning()) void settle("google", async () => (await privy()).finish());
   }, [settle]);
 
   const connect = useCallback(
-    (way: Way) => settle(way, async () => (await (way === "google" ? google() : kit())).choose()), [settle],
+    (way: Way) => settle(way, async () => (way === "wallet" ? (await kit()).choose() : (await privy()).choose(way))), [settle],
   );
 
   const disconnect = useCallback(() => {
