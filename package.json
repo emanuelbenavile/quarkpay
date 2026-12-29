@@ -17,7 +17,7 @@
     "testnet:worker": "node scripts/testnet-worker.ts"
   },
   "dependencies": {
-    "@stellar/freighter-api": "6.0.2",
+    "@creit-tech/stellar-wallets-kit": "npm:@jsr/creit-tech__stellar-wallets-kit@2.8.0",
     "@stellar/stellar-sdk": "^17.5.0"
   },
   "devDependencies": {

@@ -75,11 +75,24 @@ async function accountOf(address: string): Promise<Account> {
   return new Account(address, String(seen > used ? seen : used));
 }
 
+/**
+ * Takes only the signature from what the wallet returns. Some wallets ignore the
+ * account or the network they are asked for, so it is checked before sending.
+ */
+async function signedBy(wallet: Wallet, transaction: ReturnType<typeof draft>) {
+  const { signatures } = TransactionBuilder.fromXDR(await wallet.sign(transaction.toXDR()), PASSPHRASE);
+  const key = Keypair.fromPublicKey(wallet.address);
+  const own = signatures.find(({ signature }) => key.verify(transaction.hash(), signature.value));
+  if (!own) throw new Error("The wallet signed with another account or for another network. Choose the account you connected, on Testnet, and try again.");
+  transaction.addDecoratedSignature(own);
+  return transaction;
+}
+
 async function submit(
   wallet: Wallet, transaction: ReturnType<typeof draft>, cosigners: Keypair[], onHash?: (tx: string) => void,
 ): Promise<Sent> {
-  if (cosigners.length) transaction.sign(...cosigners);
-  const signed = TransactionBuilder.fromXDR(await wallet.sign(transaction.toXDR()), PASSPHRASE);
+  const signed = await signedBy(wallet, transaction);
+  if (cosigners.length) signed.sign(...cosigners);
   let sent = await server.sendTransaction(signed);
   for (let tries = 0; sent.status === "TRY_AGAIN_LATER" && tries < 5; tries++) {
     await pause(2_000);
@@ -90,7 +103,7 @@ async function submit(
     throw new Rejected(`Stellar did not take the transaction (${sent.status})`);
   }
   onHash?.(sent.hash);
-  sequences.set(wallet.address, BigInt("sequence" in signed ? signed.sequence : 0));
+  sequences.set(wallet.address, BigInt(signed.sequence));
   const done = await server.pollTransaction(sent.hash, { attempts: 40, sleepStrategy: () => 1_000 });
   if (done.status === "SUCCESS") {
     return { tx: sent.hash, value: done.returnValue && scValToNative(done.returnValue) };

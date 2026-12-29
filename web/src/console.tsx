@@ -31,8 +31,7 @@ export function Console({ path }: { path: string }) {
   const { session, wallet, connect, disconnect } = useWallet();
   const current = PAGES[path] ?? PAGES["/console"]!;
   if (session.status !== "in" || !wallet) {
-    const { busy, error } = session.status === "out" ? session : { busy: true };
-    return <Gate checking={session.status === "checking"} busy={busy} error={error} connect={connect} />;
+    return <Gate {...(session.status === "out" && session)} connect={connect} />;
   }
   return (
     <div className="console">
@@ -59,7 +58,7 @@ export function Console({ path }: { path: string }) {
           {current.page === Overview && <Link href="/console/playground" className="button dark">Open playground</Link>}
         </header>
         {error !== undefined && <p className="notice" role="alert">{explain(error, "en")} The console tries again every few seconds.</p>}
-        {!session.testnet && <p className="notice" role="alert">Freighter is on another network. Switch it to Testnet to ask or to take money back.</p>}
+        {!session.testnet && <p className="notice" role="alert">{session.account.name} is on another network. Switch it to Testnet to ask or to take money back.</p>}
         {snapshot ? (
           <Suspense fallback={<p className="notice">Opening…</p>}>
             <current.page key={wallet.address} snapshot={snapshot} wallet={wallet} />
@@ -70,7 +69,7 @@ export function Console({ path }: { path: string }) {
   );
 }
 
-function Gate({ checking, busy = false, error, connect }: { checking: boolean; busy?: boolean; error?: string; connect: () => void }) {
+function Gate({ busy = false, error, connect }: { busy?: boolean; error?: string; connect: () => void }) {
   return (
     <div className="gate">
       <Backdrop />
@@ -78,11 +77,11 @@ function Gate({ checking, busy = false, error, connect }: { checking: boolean; b
         <Link href="/" className="brand" aria-label="QuarkPay"><Logotype /></Link>
         <h1>Sign in with your wallet</h1>
         <p>Your deposits, your payments and what comes back to you live in your Stellar account. Connecting shares your address and nothing else.</p>
-        <button type="button" className="button dark" disabled={busy} onClick={connect}>{checking ? "Looking for your wallet" : busy ? "Accept it in Freighter" : "Connect Freighter"}</button>
+        <button type="button" className="button dark" disabled={busy} onClick={connect}>{busy ? "Choose your wallet" : "Connect wallet"}</button>
         {error && <p role="alert">{error}</p>}
         <p className="note">
-          No Freighter yet? <a href="https://www.freighter.app/">Install it</a> and choose Testnet, or <Link href="/demo">try the demo</Link>, which
-          pays with borrowed test money and needs no wallet.
+          Works with Varial (formerly Freighter), xBull, LOBSTR, Albedo and more, on testnet. No wallet? <Link href="/demo">Try the demo</Link>,
+          which pays with borrowed test money.
         </p>
       </main>
     </div>
@@ -280,7 +279,7 @@ function ChannelTable({ channels, snapshot, wallet }: PageProps & { channels: Ch
               <td><a href={links.tx(channel.claims.at(-1)?.tx ?? channel.openTx)} title={channel.id}>{short(channel.id)}</a></td>
               <td>{modelOf(channel, snapshot.provider)?.name ?? "Other provider"}</td>
               <td><span className={`state ${channel.state}`}>{STATES[channel.state]}</span>
-                {channel.state === "refundable" && channel.buyer === wallet.address && <TakeBack channel={channel.id} contract={snapshot.provider.contract} wallet={wallet} lang="en" busy="Sign it in Freighter" />}
+                {channel.state === "refundable" && channel.buyer === wallet.address && <TakeBack channel={channel.id} contract={snapshot.provider.contract} wallet={wallet} lang="en" busy="Sign it in your wallet" />}
               </td>
               <td><Meter part={blocksOf(channel)} whole={channel.maxBlocks} text={`${blocksOf(channel)} of ${channel.maxBlocks}`} /></td>
               <td className="number">{amount(channel.deposit)}</td>
