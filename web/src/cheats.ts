@@ -7,7 +7,8 @@ import { signVoucher } from "../../protocol/voucher.ts";
 import type { TestAccounts } from "./account.ts";
 import { publishedKey, recover } from "./buyer.ts";
 import type { Provider } from "./data.ts";
-import { call, footprintOf, insist, PASSPHRASE, pause, read, Rejected, usdcOf, type Wallet } from "./network.ts";
+import { Rejected } from "./errors.ts";
+import { call, footprintOf, insist, PASSPHRASE, pause, read, usdcOf, type Wallet } from "./network.ts";
 import { saveRun } from "./runs.ts";
 
 /**

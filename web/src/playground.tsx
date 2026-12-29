@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Ask } from "./ask.tsx";
 import { amount, type Snapshot } from "./data.ts";
+import { explain } from "./errors.ts";
 import { exists, fund, getUsdc, usdcOf, type Wallet } from "./network.ts";
 
 /** Time to read and sign the deposit, get the answer and not wait long for the rest. */
@@ -33,7 +34,7 @@ export function Playground({ snapshot, wallet }: { snapshot: Snapshot; wallet: W
       setStep("Sign it in Freighter");
       await getUsdc(wallet);
     } catch (error) {
-      setError(error instanceof Error ? error.message : String(error));
+      setError(explain(error, "en"));
     }
     setStep(undefined);
     await look();

@@ -5,7 +5,8 @@ import { fromHex, toHex } from "../../protocol/hex.ts";
 import { hashTimes } from "../../protocol/keychain.ts";
 import { signVoucher } from "../../protocol/voucher.ts";
 import type { Provider } from "./data.ts";
-import { call, PASSPHRASE, pause, read, Rejected, type Sent, type Wallet } from "./network.ts";
+import { Rejected } from "./errors.ts";
+import { call, PASSPHRASE, pause, read, type Sent, type Wallet } from "./network.ts";
 
 export interface Block {
   /** What the AI sent: the text, locked. */
@@ -28,7 +29,7 @@ export interface Purchase {
   /** The AI kept a key, so the page is looking for it on the network. */
   searching?: boolean;
   stopped?: boolean;
-  error?: string;
+  error?: unknown;
   firstBlockMs?: number;
   keyMs: number[];
 }
@@ -206,6 +207,6 @@ export async function buy(request: Request, stop: AbortSignal, onChange: (purcha
     if (!ended && !stop.aborted) throw new Error("The AI stopped before finishing");
     change({ stage: "finished", stopped: purchase.opened < purchase.blocks.length || (stop.aborted && !ended) });
   } catch (error) {
-    change({ stage: "failed", searching: false, error: error instanceof Error ? error.message : String(error) });
+    change({ stage: "failed", searching: false, error });
   }
 }

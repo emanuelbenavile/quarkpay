@@ -239,6 +239,9 @@ button:disabled { cursor: default; opacity: .55; }
 .receipt dt { color: var(--muted); font-size: 15px; }
 .receipt dd { color: var(--muted); font-size: 15px; }
 .receipt dt + dd { color: var(--ink); font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.deposits { margin: 24px 0 0; padding: 0; list-style: none; }
+.deposits li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 24px; padding: 14px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.deposits li > span { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
 .cheats { display: grid; grid-template-columns: minmax(240px, 1fr) 1.7fr; gap: clamp(24px, 5vw, 72px); margin-top: 40px; }
 .tricks { display: grid; align-content: start; gap: 4px; }
 .tricks button { min-height: 48px; padding: 10px 16px; border: 0; border-radius: 12px; background: none; color: var(--ink); text-align: left; }

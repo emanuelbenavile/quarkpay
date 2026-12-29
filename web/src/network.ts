@@ -1,6 +1,7 @@
 import {
   Account, Asset, BASE_FEE, Keypair, Networks, Operation, rpc, scValToNative, TransactionBuilder, xdr,
 } from "@stellar/stellar-sdk";
+import { Rejected } from "./errors.ts";
 
 export const PASSPHRASE = Networks.TESTNET;
 export const USDC = new Asset("USDC", "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5");
@@ -17,17 +18,6 @@ export interface Wallet {
 }
 
 export interface Sent { tx: string; value: unknown }
-
-/** `code` is the number of the contract's error, or "signature" when the voucher is not valid. */
-export class Rejected extends Error {
-  code: number | "signature" | undefined;
-  tx: string | undefined;
-  constructor(message: string, code?: number | "signature", tx?: string) {
-    super(message);
-    this.code = code;
-    this.tx = tx;
-  }
-}
 
 export const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
