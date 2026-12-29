@@ -4,6 +4,7 @@ import { Logotype } from "./brand.tsx";
 import { Legend, StackedBars } from "./chart.tsx";
 import { amount, blocksOf, type Channel, links, modelOf, type Snapshot, short, type State, sum, useSnapshot, when } from "./data.ts";
 import { explain } from "./errors.ts";
+import { Funds, type Money } from "./funds.tsx";
 import type { Wallet } from "./network.ts";
 import { Link } from "./router.tsx";
 import { median, useRuns } from "./runs.ts";
@@ -18,7 +19,7 @@ const Playground = lazy(() => import("./playground.tsx").then(({ Playground }) =
 
 interface PageProps { snapshot: Snapshot; wallet: Wallet }
 
-const PAGES: Record<string, { title: string; about: string; page: (props: PageProps) => ReactNode }> = {
+const PAGES: Record<string, { title: string; about: string; page: (props: PageProps & { money: Money }) => ReactNode }> = {
   "/console": { title: "Overview", about: "Payments for AI answers, read from Stellar testnet.", page: Overview },
   "/console/playground": { title: "Playground", about: "Ask with your own wallet. Every block you pay for is a real payment on testnet.", page: (props) => <Playground {...props} /> },
   "/console/usage": { title: "Usage", about: "What was sold, how much of each deposit was used and what the network charged.", page: Usage },
@@ -60,11 +61,13 @@ export function Console({ path }: { path: string }) {
         </header>
         {error !== undefined && <p className="notice" role="alert">{explain(error, "en")} The console tries again every few seconds.</p>}
         {!session.testnet && <p className="notice" role="alert">{session.account.name} is on another network. Switch it to Testnet to ask or to take money back.</p>}
-        {snapshot ? (
-          <Suspense fallback={<p className="notice">Opening…</p>}>
-            <current.page key={wallet.address} snapshot={snapshot} wallet={wallet} />
-          </Suspense>
-        ) : !error && <p className="notice">Reading the network…</p>}
+        <Funds key={wallet.address} wallet={wallet} silent={session.account.id === "google"} always={current.title === "Playground"}>
+          {(money) => snapshot ? (
+            <Suspense fallback={<p className="notice">Opening…</p>}>
+              <current.page snapshot={snapshot} wallet={wallet} money={money} />
+            </Suspense>
+          ) : !error && <p className="notice">Reading the network…</p>}
+        </Funds>
       </main>
     </div>
   );
