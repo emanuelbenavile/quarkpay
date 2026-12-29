@@ -27,7 +27,6 @@ The AI's answer arrives locked, in blocks of up to 100 tokens. The buyer signs a
 - **Money back for a wrong answer** ([#24](https://github.com/emanuelbenavile/quarkpay/issues/24)). Today you are protected if a block does not come, not if it is wrong.
 - **An OpenAI-compatible endpoint** ([#31](https://github.com/emanuelbenavile/quarkpay/issues/31)). For now an app has to use the requests listed [below](#requests).
 - **Starting a purchase with x402** ([#22](https://github.com/emanuelbenavile/quarkpay/issues/22)).
-- **Limits for a public server** ([#8](https://github.com/emanuelbenavile/quarkpay/issues/8)). Questions are limited to 10 a minute per visitor. Quotes and vouchers are not limited yet, and the models share a free daily quota.
 
 Nothing here is audited. It runs on testnet only: do not use it with real money.
 
@@ -137,6 +136,8 @@ The secrets are uploaded to Cloudflare and never enter the repository. Later dep
 - **One claim per answer.** The server collects when every block is paid, or after 30 quiet seconds, or one minute before the deadline. If Stellar does not answer, it tries again every 5 seconds.
 - **Claims go through a queue,** because Stellar numbers the transactions of an account and two sent at once would take the same number.
 - **Questions and unlocked text are not stored.** The locked blocks are deleted at the deadline.
+- **Each visitor has a limit:** 10 questions and 300 requests a minute. Past it the server answers 429, and the page says to wait.
+- **When the free quota of the models runs out, the server stops quoting** (503) until 00:00 UTC, so nobody deposits for an answer that cannot be written. The page says so and never shows a prepared answer.
 
 | Variable | Used for |
 |---|---|
