@@ -6,16 +6,15 @@ import type { ChannelEvent } from "../../protocol/events.ts";
 import type { Wallet } from "./network.ts";
 import { saveRun } from "./runs.ts";
 
-const SECONDS = 180;
 const LENGTHS = [2, 4, 8];
 
 const TEXT = {
   en: {
     question: "Your question", ideas: ["Why is the sky blue?", "Explain a hash chain to a ten year old", "Give me three names for a coffee shop"],
     model: "Model", perBlock: "per block", length: "Longest answer", tokens: (n: number) => `${n} tokens`, temperature: "Temperature",
-    ask: "Pay and ask", stop: "Stop", again: "Ask again", most: (usdc: string) => `You deposit ${usdc} USDC. What you do not use comes back.`,
+    ask: "Pay and ask", stop: "Stop", again: "Ask again", most: (usdc: string) => `You deposit ${usdc} USDC. What you do not use comes back.`, missing: (usdc: string) => `This deposit needs ${usdc} USDC and your account has less. Get test money first.`,
     quoting: "Getting a price", opening: "Depositing on Stellar", thinking: "Deposit ready. The AI is writing", answering: "Each part opens when it is paid",
-    searching: "The AI kept a key. Looking for it on Stellar", finished: "Answer complete", stopped: "Stopped. The rest was not paid", failed: "The answer did not finish. What did not arrive was not paid",
+    searching: "The AI kept a key. Looking for it on Stellar", finished: "Answer complete", stopped: "Stopped. The rest was not paid", failed: "The answer did not finish. What did not arrive was not paid", unsent: "Your question was not sent and nothing was paid",
     answer: "Answer", receipt: "Receipt", deposit: "Deposit", paid: "Paid", back: "Comes back to you", returned: "Back in your account",
     blocks: (n: number, max: number) => `${n} of ${max} blocks`, see: "See it on Stellar", collecting: "The AI collects everything in one transaction, in less than a minute",
     collected: "Collected in one transaction", from: (time: string) => `You can take it back in ${time}`, recover: "Take it back", recovering: "Taking it back",
@@ -25,9 +24,9 @@ const TEXT = {
   es: {
     question: "Tu pregunta", ideas: ["¿Por qué el cielo es azul?", "Explícale una cadena de hashes a un niño de diez años", "Dame tres nombres para una cafetería"],
     model: "Modelo", perBlock: "por bloque", length: "Respuesta más larga", tokens: (n: number) => `${n} tokens`, temperature: "Temperatura",
-    ask: "Pagar y preguntar", stop: "Parar", again: "Preguntar de nuevo", most: (usdc: string) => `Depositas ${usdc} USDC. Lo que no uses vuelve a ti.`,
+    ask: "Pagar y preguntar", stop: "Parar", again: "Preguntar de nuevo", most: (usdc: string) => `Depositas ${usdc} USDC. Lo que no uses vuelve a ti.`, missing: (usdc: string) => `Este depósito necesita ${usdc} USDC y tu cuenta tiene menos. Consigue dinero de prueba primero.`,
     quoting: "Pidiendo el precio", opening: "Depositando en Stellar", thinking: "Depósito listo. La IA está escribiendo", answering: "Cada parte se abre cuando se paga",
-    searching: "La IA se guardó una llave. Buscándola en Stellar", finished: "Respuesta completa", stopped: "Detenida. El resto no se pagó", failed: "La respuesta no terminó. Lo que no llegó no se pagó",
+    searching: "La IA se guardó una llave. Buscándola en Stellar", finished: "Respuesta completa", stopped: "Detenida. El resto no se pagó", failed: "La respuesta no terminó. Lo que no llegó no se pagó", unsent: "Tu pregunta no se envió y no se pagó nada",
     answer: "Respuesta", receipt: "Recibo", deposit: "Depósito", paid: "Pagado", back: "Vuelve a ti", returned: "De vuelta en tu cuenta",
     blocks: (n: number, max: number) => `${n} de ${max} bloques`, see: "Verlo en Stellar", collecting: "La IA cobra todo con una sola transacción, en menos de un minuto",
     collected: "Cobrado con una sola transacción", from: (time: string) => `Puedes recuperarlo en ${time}`, recover: "Recuperar", recovering: "Recuperando",
@@ -83,7 +82,21 @@ function useOnChain(channel: string | undefined, settled: (channel: Channel) => 
   return found;
 }
 
-export function Ask({ wallet, provider, lang, parameters = false }: { wallet: Wallet; provider: Provider; lang: Lang; parameters?: boolean }) {
+interface AskProps {
+  wallet: Wallet;
+  provider: Provider;
+  lang: Lang;
+  /** Shows the controls of the model. */
+  parameters?: boolean;
+  /** How long the deposit is locked. */
+  seconds?: number;
+  /** What the account can deposit, when the page knows it. */
+  balance?: bigint;
+  /** Money entered or left the account. */
+  onMoved?: () => void;
+}
+
+export function Ask({ wallet, provider, lang, parameters = false, seconds = 180, balance, onMoved }: AskProps) {
   const t = TEXT[lang];
   const [question, setQuestion] = useState("");
   const [model, setModel] = useState(provider.models[0]!.id);
@@ -93,18 +106,21 @@ export function Ask({ wallet, provider, lang, parameters = false }: { wallet: Wa
   const stop = useRef<AbortController>(undefined);
   const busy = purchase !== undefined && purchase.stage !== "finished" && purchase.stage !== "failed";
   const chosen = provider.models.find(({ id }) => id === model)!;
+  const deposit = BigInt(chosen.price_per_block) * BigInt(maxBlocks);
+  const missing = balance !== undefined && balance < deposit;
 
   useEffect(() => () => stop.current?.abort(), []);
+  useEffect(() => { if (purchase?.channel) onMoved?.(); }, [purchase?.channel, onMoved]);
 
   const ask = async (event: FormEvent) => {
     event.preventDefault();
     const content = question.trim();
-    if (!content || busy) return;
+    if (!content || busy || missing) return;
     stop.current = new AbortController();
     const words = Math.round(maxBlocks * provider.tokens_per_block * 0.55);
     let last: Purchase | undefined;
     await buy({
-      wallet, provider, model, maxBlocks, seconds: SECONDS,
+      wallet, provider, model, maxBlocks, seconds,
       messages: [{ role: "system", content: `${t.system} Use at most ${words} words.` }, { role: "user", content }],
       ...(parameters && { temperature }),
     }, stop.current.signal, (next) => { last = next; setPurchase(next); });
@@ -152,16 +168,16 @@ export function Ask({ wallet, provider, lang, parameters = false }: { wallet: Wa
         <div className="send">
           {busy
             ? <button type="button" className="button dark" disabled={purchase.stage !== "answering"} onClick={() => stop.current?.abort()}>{t.stop}</button>
-            : <button type="submit" className="button dark">{purchase ? t.again : t.ask}</button>}
-          <p className="note">{t.most(usdc(BigInt(chosen.price_per_block) * BigInt(maxBlocks), lang))}</p>
+            : <button type="submit" className="button dark" disabled={missing}>{purchase ? t.again : t.ask}</button>}
+          <p className="note">{(missing && !busy ? t.missing : t.most)(usdc(deposit, lang))}</p>
         </div>
       </form>
-      {purchase && <Result key={purchase.channel ?? "new"} {...{ purchase, wallet, provider, lang }} />}
+      {purchase && <Result key={purchase.channel ?? "new"} {...{ purchase, wallet, provider, lang, onMoved }} />}
     </div>
   );
 }
 
-function Result({ purchase, wallet, provider, lang }: { purchase: Purchase; wallet: Wallet; provider: Provider; lang: Lang }) {
+function Result({ purchase, wallet, provider, lang, onMoved }: { purchase: Purchase } & Pick<AskProps, "wallet" | "provider" | "lang" | "onMoved">) {
   const t = TEXT[lang];
   const { stage, channel, opened, blocks, maxBlocks, price } = purchase;
   const over = stage === "finished" || stage === "failed";
@@ -175,12 +191,14 @@ function Result({ purchase, wallet, provider, lang }: { purchase: Purchase; wall
 
   const state = stage === "answering"
     ? purchase.searching ? t.searching : blocks.length ? t.answering : t.thinking
-    : stage === "finished" ? (purchase.stopped ? t.stopped : t.finished) : t[stage];
+    : stage === "finished" ? (purchase.stopped ? t.stopped : t.finished)
+    : stage === "failed" && !purchase.openTx ? t.unsent : t[stage];
 
   const takeBack = async () => {
     setBack({ busy: true });
     try {
       setBack({ tx: (await recover(wallet, provider.contract, channel!)).tx });
+      onMoved?.();
     } catch (error) {
       setBack({ error: reason(error) });
     }
