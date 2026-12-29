@@ -105,7 +105,6 @@ function Gate({ busy, error, connect }: { busy?: Way; error?: string; connect: (
           <button type="button" className={PRIVY ? "button second" : "button dark"} disabled={busy !== undefined} onClick={() => connect("wallet")}>
             {busy === "wallet" ? "Choose your wallet" : PRIVY ? "Connect a Stellar wallet" : "Connect wallet"}
           </button>
-          <p className="note">Varial (formerly Freighter), xBull, LOBSTR, Albedo and more</p>
           {PRIVY && (
             <>
               <button type="button" className="button second" disabled={busy !== undefined} onClick={() => connect("other")}>
