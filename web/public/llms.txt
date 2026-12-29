@@ -1,0 +1,24 @@
+# QuarkPay
+
+> Pay AI for what it answers, on your terms. A Stellar contract holds the money until the answer arrives. What the AI doesn't deliver comes back to you.
+
+QuarkPay runs on Stellar testnet, with test money. The contract has not been audited.
+
+## How it works
+
+1. Set a cap. The buyer chooses the most an answer can cost. The money sits in the contract, not with the AI.
+2. Pay piece by piece. The answer arrives locked, in blocks of up to 100 tokens. The buyer signs a voucher for one block and gets the key that opens it.
+3. Take back the rest. The buyer paid only for the blocks that were opened. Once the deadline passes, the rest can be collected.
+
+To collect for a block, the provider has to publish the key that opens it. If it keeps the key, it doesn't get paid.
+
+## For agents and apps
+
+- No sign-up and no API key: a Stellar wallet is the account.
+- An agent pays for each answer by itself, under a cap it can't break.
+
+## Links
+
+- [Demo](/demo): ask a question with a test account funded in the browser.
+- [Console](/console): payments and channels, read from the network.
+- [Code, contract and protocol](https://github.com/emanuelbenavile/quarkpay)

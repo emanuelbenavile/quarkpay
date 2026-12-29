@@ -9,6 +9,9 @@ interface Copy {
   steps: { title: string; text: string; stellar: string }[];
   benefits: { title: string; line: string; proof: string }[];
   who: { title: string; cases: [string, string][] };
+  /** What the guide says in each scene. */
+  says: { hero: string; problem: string; cap: string; pay: string; back: string; closing: string };
+  example: { label: string; question: string; answer: string[]; of: string };
   stellar: { title: string; text: string; contract: string; last: string; network: string; testnet: string };
 }
 
@@ -54,6 +57,18 @@ export const TEXTS: Record<Lang, Copy> = {
       text: "Ni tú ni el proveedor pueden moverlo por su cuenta. El contrato paga cuando ve la llave y la firma correctas, y devuelve lo demás.",
       contract: "Contrato", last: "Último pago", network: "Red", testnet: "Testnet, con dinero de prueba",
     },
+    says: {
+      hero: "Hola, soy Quark. Baja y te muestro cómo funciona.",
+      problem: "Tres pagos salieron. Los tres bloques siguen vacíos.",
+      cap: "Siete monedas guardadas. Más de eso no se puede gastar.",
+      pay: "Cada moneda abre un bloque.",
+      back: "Usaste cuatro. Las otras tres son tuyas.",
+      closing: "¿Qué quieres preguntar?",
+    },
+    example: {
+      label: "Ejemplo", question: "¿Qué es un quark?", of: "de",
+      answer: ["Es una de las piezas más pequeñas que conocemos.", "Tres de ellos forman un protón.", "Nunca se ha visto uno solo:", "si intentas separarlo, aparecen otros."],
+    },
     closing: "Haz una pregunta. Paga solo lo que llegue.",
     fine: "QuarkPay funciona en Stellar testnet, con dinero de prueba. El contrato no está auditado.",
   },
@@ -97,6 +112,18 @@ export const TEXTS: Record<Lang, Copy> = {
       title: "A Stellar contract looks after the money",
       text: "Neither you nor the provider can move it alone. The contract pays when it sees the right key and the right signature, and gives back the rest.",
       contract: "Contract", last: "Last payment", network: "Network", testnet: "Testnet, with test money",
+    },
+    says: {
+      hero: "Hi, I’m Quark. Scroll down and I’ll show you how it works.",
+      problem: "Three payments left. The three blocks are still empty.",
+      cap: "Seven coins inside. Nobody can spend more than that.",
+      pay: "Each coin opens one block.",
+      back: "You used four. The other three are yours.",
+      closing: "What do you want to ask?",
+    },
+    example: {
+      label: "Example", question: "What is a quark?", of: "of",
+      answer: ["It is one of the smallest pieces we know.", "Three of them make a proton.", "Nobody has seen one alone:", "try to pull it apart and more appear."],
     },
     closing: "Ask a question. Pay for what arrives.",
     fine: "QuarkPay runs on Stellar testnet, with test money. The contract has not been audited.",
