@@ -19,13 +19,13 @@ The AI's answer arrives locked, in blocks of up to 100 tokens. The buyer signs a
 | Payments and cheats on testnet | Done, every balance checked. [Transactions below](#payments-on-testnet) |
 | Provider server: sells a real model's answer in locked blocks | Done, tested on testnet. [How to check it](#provider-server) |
 | [Demo](https://quarkpay.emanuel-benavides.workers.dev/demo): ask, pay, read, recover, and try to cheat | Done. It creates a test account for you and every payment is a real testnet transaction |
-| [Console](https://quarkpay.emanuel-benavides.workers.dev/console): the same with your own wallet, plus usage, models and channels | Done, tested with a simulated Freighter. Not tested yet with the real extension |
+| [Console](https://quarkpay.emanuel-benavides.workers.dev/console): ask, pay, read and recover with your own wallet, and see your usage, models and channels | Done, tested with a simulated Freighter. Not tested yet with the real extension |
 | [Checks on every pull request](https://github.com/emanuelbenavile/quarkpay/actions): contract, server and web | Done |
 
 **Unfinished**
 
 - **Money back for a wrong answer** ([#24](https://github.com/emanuelbenavile/quarkpay/issues/24)). Today you are protected if a block does not come, not if it is wrong.
-- **An OpenAI-compatible endpoint** ([#31](https://github.com/emanuelbenavile/quarkpay/issues/31)). For now an app has to use the requests listed [below](#provider-server).
+- **An OpenAI-compatible endpoint** ([#31](https://github.com/emanuelbenavile/quarkpay/issues/31)). For now an app has to use the requests listed [below](#requests).
 - **Starting a purchase with x402** ([#22](https://github.com/emanuelbenavile/quarkpay/issues/22)).
 - **Limits for a public server** ([#8](https://github.com/emanuelbenavile/quarkpay/issues/8)). Questions are limited to 10 a minute per visitor. Quotes and vouchers are not limited yet, and the models share a free daily quota.
 
