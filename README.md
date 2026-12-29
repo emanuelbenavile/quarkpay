@@ -2,6 +2,8 @@
 
 **Pay AI per block of tokens. If the block never comes, neither does the payment.**
 
+[Website](https://quarkpay.emanuel-benavides.workers.dev) · [Demo, no wallet needed](https://quarkpay.emanuel-benavides.workers.dev/demo) · [Console, with Freighter on testnet](https://quarkpay.emanuel-benavides.workers.dev/console)
+
 The AI's answer arrives locked, in blocks of up to 100 tokens. The buyer signs a voucher for a block and gets the key that opens it. If the provider keeps the key, the Stellar contract settles it: the only way to collect is to publish that key on chain, in the same transaction as the payment.
 
 **The problem.** Paying an AI per use means someone goes first. Pay up front and the answer may never come; answer first and the payment may never come. A meter counts tokens, but it does not fix that.
@@ -16,9 +18,18 @@ The AI's answer arrives locked, in blocks of up to 100 tokens. The buyer signs a
 | Testnet deployment | Done, and the code on chain has the same hash as the local build |
 | Payments and cheats on testnet | Done, every balance checked. [Transactions below](#payments-on-testnet) |
 | Provider server: sells a real model's answer in locked blocks | Done, tested on testnet. [How to check it](#provider-server) |
-| Web page to ask, pay, read and recover | Not built |
+| [Demo](https://quarkpay.emanuel-benavides.workers.dev/demo): ask, pay, read, recover, and try to cheat | Done. It creates a test account for you and every payment is a real testnet transaction |
+| [Console](https://quarkpay.emanuel-benavides.workers.dev/console): the same with your own wallet, plus usage, models and channels | Done, tested with a simulated Freighter. Not tested yet with the real extension |
+| [Checks on every pull request](https://github.com/emanuelbenavile/quarkpay/actions): contract, server and web | Done |
 
-Nothing here is audited. Do not use it with real money.
+**Unfinished**
+
+- **Money back for a wrong answer** ([#24](https://github.com/emanuelbenavile/quarkpay/issues/24)). Today you are protected if a block does not come, not if it is wrong.
+- **An OpenAI-compatible endpoint** ([#31](https://github.com/emanuelbenavile/quarkpay/issues/31)). For now an app has to use the requests listed [below](#provider-server).
+- **Starting a purchase with x402** ([#22](https://github.com/emanuelbenavile/quarkpay/issues/22)).
+- **Limits for a public server** ([#8](https://github.com/emanuelbenavile/quarkpay/issues/8)). Questions are limited to 10 a minute per visitor. Quotes and vouchers are not limited yet, and the models share a free daily quota.
+
+Nothing here is audited. It runs on testnet only: do not use it with real money.
 
 ## How to run
 
@@ -44,7 +55,7 @@ This one removes or weakens the contract's checks one at a time, in temporary co
 | Contract on testnet | [`CCDLDOG35XVFCRT7VRJ5FXYG54U7MZSZ42Z3YTGZS3KUAP67RMEZL3NC`](https://stellar.expert/explorer/testnet/contract/CCDLDOG35XVFCRT7VRJ5FXYG54U7MZSZ42Z3YTGZS3KUAP67RMEZL3NC) |
 | SHA-256 of its code | `e8cf6e00de70192651341d57546c364c16e3140a31e0e818c3ce09ef7aac3b83` |
 
-`check.sh` prints the hash of your own build. It matches with Rust 1.100.1 and Stellar CLI 30.1.0 on macOS (arm64). Other versions or systems can produce a different file from the same code.
+`check.sh` prints the hash of your own build. It matches with Rust 1.100.1 and Stellar CLI 30.1.0, both on macOS (arm64) and on Linux (x64), where [every pull request is checked](https://github.com/emanuelbenavile/quarkpay/actions). Other versions can produce a different file from the same code.
 
 To deploy your own copy, run `./scripts/deploy-testnet.sh`. It creates a test account the first time, deploys, and stops if the code on chain is not the file you built.
 
@@ -89,18 +100,33 @@ WORKER_URL=https://quarkpay.emanuel-benavides.workers.dev npm run testnet:worker
 
 It buys two real answers, one from each model. In one the buyer pays one block and leaves, and the provider must collect it with nobody calling the server again. In the other the buyer pays every block, checks each key against the one before it, and tries a changed quote, a second channel for the same quote, a voucher from another channel and a block that is not written yet. At the end the provider's balance must have grown by exactly the blocks that were opened.
 
-To run your own you need a free Cloudflare account, because the model runs on [Workers AI](https://developers.cloudflare.com/workers-ai/) even in local development:
+### Run the website and the server
+
+You need a free Cloudflare account, because the model runs on [Workers AI](https://developers.cloudflare.com/workers-ai/) even in local development:
 
 ```sh
+npm install
 npx wrangler login
 npm run server:account    # once: creates the provider's testnet account
-npm run server            # leave it running
-npm run testnet:worker    # in another terminal
+npm run build             # the website
+npm run server            # leave it running, then open http://localhost:8787
+npm run testnet:worker    # optional, in another terminal: the check above, on your server
 ```
+
+To deploy your own copy to Cloudflare Workers, after those steps:
+
+```sh
+npx wrangler deploy -c server/wrangler.jsonc --secrets-file server/.dev.vars
+```
+
+The secrets are uploaded to Cloudflare and never enter the repository. Later deploys do not need `--secrets-file`. The website and the server share one address, so there is nothing else to set up.
+
+### Requests
 
 | Request | Body | Answer |
 |---|---|---|
 | `GET /provider` | | The contract, the provider's address, and the models with their prices |
+| `GET /channels` | | What the network recorded in the last days: channels opened, claims and recoveries, each with its transaction |
 | `POST /quotes` | `model`, `max_blocks`, optional `seconds` | A `quote` and its `anchor`. Open the channel with exactly those terms |
 | `POST /answers/:anchor` | `quote`, `channel`, `messages`, optional `temperature` | One JSON object per line, as the model writes: `{"block":1,"sealed":"..."}`, and at the end `{"end":{"blocks":2}}`. Asking again returns the same blocks |
 | `POST /answers/:anchor/vouchers` | `blocks`, `signature` | The `key` of that block, which also gives the earlier ones |
@@ -188,7 +214,7 @@ The idea of trading a key for a payment is not new. This project is a combinatio
 - [FairSwap and FairStream](https://arxiv.org/pdf/2102.04685), [FairRelay](https://arxiv.org/html/2405.02973v1), [Fair Data Exchange](https://arxiv.org/pdf/2506.14944): fair exchange of data for payment
 - [A402](https://arxiv.org/abs/2603.01179): atomic exchange for agent payments
 
-It borrows cumulative vouchers from MPP payment channels, but it is **not** a standard MPP channel. The start of the flow, a price sent before paying, is planned to follow x402.
+It borrows cumulative vouchers from MPP payment channels, but it is **not** a standard MPP channel.
 
 All the code in this repository was written during Stellar Hacks: Full Orbit, in December 2026.
 
