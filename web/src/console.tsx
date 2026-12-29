@@ -116,9 +116,6 @@ function Gate({ busy, error, connect }: { busy?: Way; error?: string; connect: (
           )}
         </div>
         {error && <p role="alert">{error}</p>}
-        <p className="note">
-          Everything here runs on testnet, with test money. Just looking? <Link href="/demo">Try the demo</Link>, no sign-in needed.
-        </p>
       </main>
     </div>
   );
