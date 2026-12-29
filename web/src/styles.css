@@ -160,9 +160,9 @@ code { font: 13px/1.5 "Geist Mono", ui-monospace, monospace; }
   .story .icon { background: var(--night); }
 }
 @media (max-width: 860px) and (orientation: portrait) and (prefers-reduced-motion: no-preference) {
-  /* One step at a time, in the same place: the drawing keeps the rest of the screen. */
-  .story li { grid-area: 1 / 1; visibility: hidden; opacity: 0; transition: opacity .3s; }
-  .story .now { visibility: visible; opacity: 1; }
+  /* One step at a time, in the same place: the drawing keeps the rest of the screen. A screen reader still gets the three. */
+  .story li { grid-area: 1 / 1; opacity: 0; transition: opacity .3s; }
+  .story .now { opacity: 1; }
 }
 @media (max-width: 860px) and (orientation: portrait) and (prefers-reduced-motion: reduce) {
   .story .stage { position: static; height: auto; }
