@@ -1,5 +1,7 @@
 import type { Claim } from "../../protocol/channel.ts";
-import { contractId, providerAddress, readChannel, Rejected, sendClaim } from "./stellar.ts";
+import { contractId, providerAddress, readChannel, Rejected } from "./stellar.ts";
+
+export { ClaimQueue } from "./claim-queue.ts";
 
 export default {
   async fetch(request, env): Promise<Response> {
@@ -15,7 +17,8 @@ export default {
       if (request.method === "POST" && pathname === "/claims") {
         const claim = parseClaim(await request.text());
         if (!claim) return json({ error: "expected id, blocks, signature and key" }, 400);
-        return json({ contract: contractId, hash: await sendClaim(env, claim) }, 202);
+        const outcome = await env.CLAIM_QUEUE.getByName("provider").claim(claim);
+        return "hash" in outcome ? json({ contract: contractId, hash: outcome.hash }, 202) : json(outcome, 422);
       }
       return json({ error: "not found" }, 404);
     } catch (error) {
