@@ -2,7 +2,7 @@
 
 **Pay AI per block of tokens. If the block never comes, neither does the payment.**
 
-[Website](https://quarkpay.emanuel-benavides.workers.dev) · [Demo, no wallet needed](https://quarkpay.emanuel-benavides.workers.dev/demo) · [Console, with Google or your Stellar wallet, on testnet](https://quarkpay.emanuel-benavides.workers.dev/console)
+[Website](https://quarkpay.emanuel-benavides.workers.dev) · [Demo, no wallet needed](https://quarkpay.emanuel-benavides.workers.dev/demo) · [Console, with Google or your wallet, on testnet](https://quarkpay.emanuel-benavides.workers.dev/console)
 
 The AI's answer arrives locked, in blocks of up to 100 tokens. The buyer signs a voucher for a block and gets the key that opens it. If the provider keeps the key, the Stellar contract settles it: the only way to collect is to publish that key on chain, in the same transaction as the payment.
 
@@ -19,7 +19,7 @@ The AI's answer arrives locked, in blocks of up to 100 tokens. The buyer signs a
 | Payments and cheats on testnet | Done, every balance checked. [Transactions below](#payments-on-testnet) |
 | Provider server: sells a real model's answer in locked blocks | Done, tested on testnet. [How to check it](#provider-server) |
 | [Demo](https://quarkpay.emanuel-benavides.workers.dev/demo): ask, pay, read, recover, and try to cheat | Done. It creates a test account for you and every payment is a real testnet transaction |
-| [Console](https://quarkpay.emanuel-benavides.workers.dev/console): ask, pay, read and recover with your own wallet, and see your usage, models and channels | Done. Opens with Varial (formerly Freighter), xBull, LOBSTR, Albedo and five more. Paid on testnet with simulated Varial and Rabet extensions, not yet with the real ones. Signing in with Google, which gives you a Stellar wallet through Privy, is written but not yet tested with a real account |
+| [Console](https://quarkpay.emanuel-benavides.workers.dev/console): ask, pay, read and recover with your own wallet, and see your usage, models and channels | Done. Opens with Varial (formerly Freighter), xBull, LOBSTR, Albedo and five more. Paid on testnet with simulated Varial and Rabet extensions, not yet with the real ones. Google, or a wallet from another network such as MetaMask or Phantom, gives you a Stellar wallet through Privy. MetaMask and Phantom were tested with simulated extensions, Google not yet with a real account |
 | [Local endpoint](#use-it-from-your-app) in the OpenAI format, so an app only changes its base URL | Done, tested on testnet with OpenAI's own client, unmodified |
 | [Checks on every pull request](https://github.com/emanuelbenavile/quarkpay/actions): contract, server and web | Done |
 
@@ -229,7 +229,8 @@ sequenceDiagram
 - **The blockchain is the judge, not the messenger.** Keys travel over HTTP in milliseconds. If one is missing, the provider can only collect by publishing it, and the buyer reads it there. If it does not collect, the buyer recovers the money.
 - **Without the contract,** someone has to be trusted to hold the money or the key.
 - **The wallet signs twice:** to open and to recover. A session key made for that channel signs the vouchers.
-- **Google is optional:** it needs a Privy app ID in `VITE_PRIVY_APP_ID` (`web/.env.local`, which git ignores) when the site is built. Without it the console only offers wallets. The ID is public, and Privy's app secret is not used anywhere. A wallet from Google signs without a window of its own, so the button you press in the console is the confirmation.
+- **A wallet from another network only signs you in.** MetaMask, Phantom and others sign a message, which costs nothing, and Privy gives you a Stellar wallet that is the same every time you come back with that wallet. No money moves between networks: you pay from the Stellar wallet.
+- **Google and other networks are optional:** they need a Privy app ID in `VITE_PRIVY_APP_ID` (`web/.env.local`, which git ignores) when the site is built. Without it the console only offers Stellar wallets. The ID is public, and Privy's app secret is not used anywhere. A wallet from Privy signs without a window of its own, so the button you press in the console is the confirmation.
 - **Vouchers are cumulative.** The newest one replaces the earlier ones, and one claim can cover several blocks.
 
 ### Contract
