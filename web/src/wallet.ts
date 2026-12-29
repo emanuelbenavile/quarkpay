@@ -4,11 +4,21 @@ import type { Connected } from "./wallets.ts";
 
 const KEY = "quarkpay/wallet";
 
-// Only the console needs it, and only when somebody connects.
+export type Way = "google" | "wallet";
+
+// Only the console needs them, and only the one somebody chooses.
+const google = () => import("./google.tsx");
 const kit = () => import("./wallets.ts");
+const signerOf = (id: string) => (id === "google" ? google() : kit());
+
+/** Without an app ID from Privy there is no Google button, and wallets work the same. */
+export const GOOGLE = Boolean(import.meta.env.VITE_PRIVY_APP_ID);
+
+/** Google sends the person back to this page with a code that Privy reads and removes. */
+const returning = () => GOOGLE && new URLSearchParams(location.search).has("privy_oauth_code");
 
 export type Session =
-  | { status: "out"; busy?: boolean; error?: string }
+  | { status: "out"; busy?: Way; error?: string }
   | { status: "in"; account: Connected; testnet: boolean };
 
 /** The browser can refuse storage, and then the session lasts until the page closes. */
@@ -25,7 +35,7 @@ function remembered(): Session {
     const { id, name, address } = JSON.parse(localStorage.getItem(KEY) ?? "null");
     if (id && name && address) return { status: "in", account: { id, name, address }, testnet: true };
   } catch { /* Not one of ours, or storage is refused. */ }
-  return { status: "out" };
+  return returning() ? { status: "out", busy: "google" } : { status: "out" };
 }
 
 export function useWallet() {
@@ -37,7 +47,7 @@ export function useWallet() {
     if (!account) return;
     let over = false;
     let stop = () => {};
-    kit().then(({ watch }) => {
+    signerOf(account.id).then(({ watch }) => {
       if (over) return;
       stop = watch(account.id, ({ address, testnet }) => {
         if (over) return;
@@ -49,10 +59,10 @@ export function useWallet() {
     return () => { over = true; stop(); };
   }, [account]);
 
-  const connect = useCallback(async () => {
-    setSession({ status: "out", busy: true });
+  const settle = useCallback(async (way: Way, choose: () => Promise<(Connected & { testnet: boolean }) | undefined>) => {
+    setSession({ status: "out", busy: way });
     try {
-      const chosen = await (await kit()).choose();
+      const chosen = await choose();
       if (!chosen) return setSession({ status: "out" });
       const { testnet, ...account } = chosen;
       remember(account);
@@ -62,14 +72,22 @@ export function useWallet() {
     }
   }, []);
 
+  useEffect(() => {
+    if (returning()) void settle("google", async () => (await google()).finish());
+  }, [settle]);
+
+  const connect = useCallback(
+    (way: Way) => settle(way, async () => (await (way === "google" ? google() : kit())).choose()), [settle],
+  );
+
   const disconnect = useCallback(() => {
     remember();
     setSession({ status: "out" });
-    kit().then(({ forget }) => forget()).catch(() => {});
-  }, []);
+    if (account) signerOf(account.id).then(({ forget }) => forget()).catch(() => {});
+  }, [account]);
 
   const wallet = useMemo<Wallet | undefined>(
-    () => account && { address: account.address, sign: async (transaction) => (await kit()).sign(account, transaction) }, [account],
+    () => account && { address: account.address, sign: async (transaction) => (await signerOf(account.id)).sign(account, transaction) }, [account],
   );
   return { session, wallet, connect, disconnect };
 }

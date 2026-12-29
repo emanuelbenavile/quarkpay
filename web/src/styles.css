@@ -201,6 +201,12 @@ code { font: 13px/1.5 "Geist Mono", ui-monospace, monospace; }
 .gate main { max-width: 520px; padding: clamp(24px, 6vw, 48px); border-radius: 28px; background: #fff; display: grid; gap: 18px; justify-items: start; }
 .gate .logotype { display: block; width: 132px; }
 .gate h1 { margin-top: 12px; font-size: 34px; }
+.ways { width: 100%; display: grid; gap: 12px; text-align: center; }
+.ways .button { width: 100%; gap: 10px; }
+.ways .dark ~ .second { border: 1px solid var(--line); background: #fff; color: #000; }
+.ways .dark ~ .second:hover { background: var(--lilac); }
+.or { display: flex; align-items: center; gap: 12px; color: var(--muted); }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .funds { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
 .state + .quiet { margin-left: 10px; }
 td .note { display: block; max-width: 34ch; white-space: normal; }
