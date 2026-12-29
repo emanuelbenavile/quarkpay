@@ -1,11 +1,13 @@
 import { fromHex, toHex } from "../../protocol/hex.ts";
 import type { Order } from "./answer.ts";
+import { QUOTA_USED_UP } from "./free-quota.ts";
 import { MAX_BLOCKS, type Message, models, TOKENS_PER_BLOCK } from "./models.ts";
 import { anchorOfQuote, isBetween, newQuote, parseQuote } from "./quote.ts";
 import { contractId, providerAddress } from "./stellar.ts";
 
 export { Answer } from "./answer.ts";
 export { ClaimQueue } from "./claim-queue.ts";
+export { FreeQuota } from "./free-quota.ts";
 export { History } from "./history.ts";
 
 const MAX_BODY = 20_000;
@@ -14,7 +16,9 @@ const MAX_QUESTION = 8_000;
 export default {
   async fetch(request, env): Promise<Response> {
     const { pathname } = new URL(request.url);
+    const visitor = { key: request.headers.get("cf-connecting-ip") ?? "local" };
     try {
+      if (!(await env.REQUESTS.limit(visitor)).success) return json({ error: "too many requests, wait a minute" }, 429);
       if (request.method === "GET" && pathname === "/provider") {
         return json({
           contract: contractId,
@@ -32,6 +36,7 @@ export default {
         const body = await readJson(request);
         const quote = newQuote(body?.["model"], body?.["max_blocks"], body?.["seconds"]);
         if (!quote) return json({ error: `expected a model, 1 to ${MAX_BLOCKS} max_blocks and 120 to 3600 seconds` }, 400);
+        if (await env.FREE_QUOTA.getByName("today").isUsedUp()) return json({ error: QUOTA_USED_UP }, 503);
         return json({ quote, anchor: await anchorOfQuote(env, quote) }, 201);
       }
 
@@ -48,7 +53,7 @@ export default {
         return "key" in outcome ? json(outcome) : json({ error: outcome.error }, outcome.status);
       }
 
-      const { success } = await env.VISITORS.limit({ key: request.headers.get("cf-connecting-ip") ?? "local" });
+      const { success } = await env.VISITORS.limit(visitor);
       if (!success) return json({ error: "too many questions, wait a minute" }, 429);
       const order = parseOrder(await readJson(request));
       if (!order) return json({ error: "expected quote, channel and messages" }, 400);

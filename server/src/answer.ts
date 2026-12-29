@@ -5,6 +5,7 @@ import { type Channel, ContractError } from "../../protocol/channel.ts";
 import { toHex } from "../../protocol/hex.ts";
 import { anchorOf, keyOf } from "../../protocol/keychain.ts";
 import { voucherMessage } from "../../protocol/voucher.ts";
+import { isQuotaError, QUOTA_USED_UP } from "./free-quota.ts";
 import { answerInBlocks, type Message } from "./models.ts";
 import { lastKeyOf, type Quote } from "./quote.ts";
 import { contractId, providerAddress, readChannel, Rejected } from "./stellar.ts";
@@ -181,10 +182,11 @@ export class Answer extends DurableObject<Env> {
       if (blocks === 0) error = "the model returned nothing";
     } catch (cause) {
       this.#log("model failed", { error: String(cause) });
-      error = "the model stopped";
+      error = isQuotaError(cause) ? QUOTA_USED_UP : "the model stopped";
     }
     this.#end({ blocks, ...(error && { error }) });
     await this.#schedule();
+    if (error === QUOTA_USED_UP) await this.env.FREE_QUOTA.getByName("today").markUsedUp();
   }
 
   async #send(writer: WritableStreamDefaultWriter<Uint8Array>): Promise<void> {

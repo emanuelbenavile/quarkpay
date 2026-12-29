@@ -27,11 +27,12 @@ const CODES: Record<number, Text> = {
 /** Messages of the browser, of the server and of this page, and what to do about each one. */
 const KNOWN: [RegExp, Text][] = [
   [/failed to fetch|load failed|network ?error/i, { en: "The page could not connect. Check your internet and try again.", es: "La página no pudo conectarse. Revisa tu internet e intenta de nuevo." }],
-  [/too many questions/, { en: "You asked too many questions in a row. Wait a minute and try again.", es: "Hiciste muchas preguntas seguidas. Espera un minuto e intenta de nuevo." }],
+  [/too many (questions|requests)/, { en: "You asked too many times in a row. Wait a minute and try again.", es: "Preguntaste muchas veces seguidas. Espera un minuto e intenta de nuevo." }],
+  [/free quota of today/, { en: "The AI used up its free quota for today. It comes back at 00:00 UTC. If you already made a deposit, you can take it back at the deadline.", es: "La IA agotó su cuota gratis de hoy. Vuelve a las 00:00 UTC. Si ya hiciste un depósito, puedes recuperarlo al vencer el plazo." }],
   [/Stellar did not answer/, { en: "Stellar did not answer. Try again in a minute.", es: "Stellar no respondió. Intenta de nuevo en un minuto." }],
   [/quote does not match|quote is not valid|quote was changed/, { en: "The AI changed the price it had shown, so nothing was paid. Ask again.", es: "La IA cambió el precio que había mostrado, así que no se pagó nada. Pregunta de nuevo." }],
   [/never gave the key/, { en: "The AI never gave the last key, and it was not paid for it.", es: "La IA nunca entregó la última llave, y esa parte no se pagó." }],
-  [/stopped before finishing|answer was interrupted/, { en: "The AI stopped before it finished. Ask again.", es: "La IA se detuvo antes de terminar. Pregunta de nuevo." }],
+  [/stopped before finishing|answer was interrupted|model stopped|model returned nothing/, { en: "The AI stopped before it finished. Ask again.", es: "La IA se detuvo antes de terminar. Pregunta de nuevo." }],
   [/too close to the deadline/, { en: "The time to answer ran out. Ask again.", es: "Se acabó el tiempo para responder. Pregunta de nuevo." }],
   [/accepted a claim that it had to refuse/, { en: "The contract accepted a collection that it had to refuse.", es: "El contrato aceptó un cobro que tenía que rechazar." }],
   [/not shown the key yet/, { en: "Stellar has not shown the key yet. Try again in a minute.", es: "Stellar todavía no muestra la llave. Intenta de nuevo en un minuto." }],
