@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Budget, toUnits } from "./budget.ts";
+import { ChatError, finishReason, readAsk } from "./chat.ts";
+
+const provider = {
+  tokens_per_block: 100, max_blocks: 20,
+  models: [{ id: "a", name: "A", price_per_block: "100000" }, { id: "b", name: "B", price_per_block: "50000" }],
+};
+const hello = [{ role: "user", content: "Hello" }];
+const read = (part: object, only?: string) => readAsk({ model: "a", messages: hello, ...part }, provider, only);
+const refused = (part: object, status = 400) =>
+  assert.throws(() => read(part), (error) => error instanceof ChatError && error.status === status);
+
+test("a plain request is read as it is", () => {
+  assert.deepEqual(read({ temperature: 0.2, stream: true }), {
+    model: "a", messages: hello, maxBlocks: 20, temperature: 0.2, stream: true,
+  });
+});
+
+test("tokens become blocks, within what the provider sells", () => {
+  assert.equal(read({ max_tokens: 1 }).maxBlocks, 1);
+  assert.equal(read({ max_tokens: 101 }).maxBlocks, 2);
+  assert.equal(read({ max_completion_tokens: 300, max_tokens: 100 }).maxBlocks, 3);
+  assert.equal(read({ max_tokens: 100_000 }).maxBlocks, 20);
+  for (const max_tokens of [0, -1, 1.5, "100"]) refused({ max_tokens });
+});
+
+test("text parts are joined and developer messages are system ones", () => {
+  const messages = [
+    { role: "developer", content: "Be brief" },
+    { role: "user", content: [{ type: "text", text: "one" }, { type: "text", text: "two" }] },
+  ];
+  assert.deepEqual(read({ messages }).messages, [
+    { role: "system", content: "Be brief" }, { role: "user", content: "one\ntwo" },
+  ]);
+});
+
+test("what cannot be answered is refused before paying", () => {
+  refused({ model: "gpt" }, 404);
+  refused({ messages: [] });
+  refused({ messages: [{ role: "user", content: "" }] });
+  refused({ messages: [{ role: "tool", content: "x" }] });
+  refused({ messages: [{ role: "user", content: [{ type: "image_url", image_url: {} }] }] });
+  refused({ messages: [{ role: "user", content: "x".repeat(8_001) }] });
+  refused({ messages: [{ role: "user", content: "語".repeat(7_000) }] });
+  refused({ tools: [{}] });
+  refused({ n: 2 });
+  refused({ stop: "." });
+  refused({ temperature: 3 });
+  refused({ response_format: { type: "json_object" } });
+  assert.equal(read({ tools: [], n: 1, stop: null, response_format: { type: "text" } }).model, "a");
+});
+
+test("one model can answer for all", () => {
+  assert.equal(read({ model: "gpt" }, "b").model, "b");
+});
+
+test("the budget never lets more than the cap be signed", () => {
+  const budget = new Budget(10n);
+  assert.equal(budget.hold(2, 3n), 2);
+  assert.equal(budget.hold(2, 3n), 1, "what another answer holds is not free");
+  assert.equal(budget.hold(1, 3n), 0);
+  budget.settle(2, 1, 3n);
+  assert.equal(budget.spent, 3n);
+  assert.equal(budget.hold(5, 3n), 1);
+});
+
+test("amounts are read exactly", () => {
+  assert.equal(toUnits("1"), 10_000_000n);
+  assert.equal(toUnits("0.0000001"), 1n);
+  for (const text of ["0", "-1", "1e3", "", "0.00000001", "1,5"]) assert.equal(toUnits(text), undefined);
+});
+
+test("an answer is cut only when the last block allowed is full", () => {
+  const full = "x".repeat(400);
+  assert.equal(finishReason([full, full], 2, 100), "length");
+  assert.equal(finishReason([full, "Bye."], 2, 100), "stop");
+  assert.equal(finishReason([full], 2, 100), "stop");
+});

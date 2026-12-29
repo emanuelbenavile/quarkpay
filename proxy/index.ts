@@ -1,0 +1,304 @@
+/**
+ * An OpenAI-compatible endpoint on the buyer's own machine. Any app that takes a
+ * base URL can use it: it opens the channel, checks every key, signs a voucher per
+ * block and hands the app plain text. The key that signs never leaves this machine.
+ */
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { parseArgs } from "node:util";
+import { buy, type Purchase } from "../web/src/buyer.ts";
+import type { Provider } from "../web/src/data.ts";
+import { explain, Rejected } from "../web/src/errors.ts";
+import { PASSPHRASE, USDC } from "../web/src/network.ts";
+import { Account } from "./account.ts";
+import { Budget, toUnits, usdc } from "./budget.ts";
+import { type Ask, ChatError, finishReason, readAsk } from "./chat.ts";
+
+const HELP = `npm run proxy -- [options]
+
+  --cap <usdc>      The most this run can spend. Default: 1
+  --port <number>   Default: 4020
+  --model <id>      Answer every request with this model, whatever the app asks for
+  --server <url>    The provider. Default: https://quarkpay.emanuel-benavides.workers.dev`;
+
+/** How long the provider has to answer and to collect. What is left comes back after it. */
+const SECONDS = 300;
+/** How long the app waits for a key that the provider did not give. */
+const KEY_WAIT_MS = 30_000;
+const MAX_BODY = 1_000_000;
+
+function fail(text: string): never {
+  console.error(text);
+  process.exit(1);
+}
+
+function readOptions() {
+  try {
+    return parseArgs({
+      options: {
+        cap: { type: "string", default: "1" },
+        port: { type: "string", default: "4020" },
+        model: { type: "string" },
+        server: { type: "string", default: "https://quarkpay.emanuel-benavides.workers.dev" },
+        help: { type: "boolean", default: false },
+      },
+    }).values;
+  } catch (error) {
+    return fail(`${(error as Error).message}\n\n${HELP}`);
+  }
+}
+
+const options = readOptions();
+if (options.help) {
+  console.log(HELP);
+  process.exit();
+}
+const cap = toUnits(options.cap) ?? fail("--cap has to be an amount of USDC, like 0.5");
+const port = Number(options.port);
+if (!Number.isInteger(port) || port < 1 || port > 65_535) fail("--port has to be a number from 1 to 65535");
+if (!URL.canParse(options.server)) fail("--server has to be a URL");
+const server = options.server.replace(/\/+$/, "");
+
+/** The contract that this code was tested with. A deposit never goes to another one. */
+const { contract } = JSON.parse(
+  readFileSync(new URL("../deployments/testnet.json", import.meta.url), "utf8"),
+) as { contract: string };
+
+async function getProvider(): Promise<Provider> {
+  let provider: Provider;
+  try {
+    const response = await fetch(`${server}/provider`, { signal: AbortSignal.timeout(15_000) });
+    if (!response.ok) throw new Error(`status ${response.status}`);
+    provider = (await response.json()) as Provider;
+  } catch {
+    throw new ChatError(502, "provider_unreachable", `Could not reach the provider at ${server}. Nothing was paid`);
+  }
+  if (provider.contract !== contract || provider.token !== USDC.contractId(PASSPHRASE)) {
+    throw new ChatError(502, "unknown_contract", "The provider uses a contract or a token that this program does not know. Nothing was paid");
+  }
+  return provider;
+}
+
+const said = (text: string) => console.log(`${new Date().toTimeString().slice(0, 8)}  ${text}`);
+const account = Account.open();
+const budget = new Budget(cap);
+
+/**
+ * Buys an answer and gives its text block by block. It throws if a block does not
+ * open, and from then on nothing more is signed.
+ */
+async function* answer(ask: Ask, provider: Provider, gone: AbortSignal, onChannel: (purchase: Purchase) => void): AsyncGenerator<string> {
+  const price = BigInt(provider.models.find(({ id }) => id === ask.model)!.price_per_block);
+  const maxBlocks = budget.hold(ask.maxBlocks, price);
+  if (maxBlocks === 0) {
+    throw new ChatError(429, "insufficient_quota", `The spending cap of ${usdc(cap)} is reached. Start the program again with a higher --cap`);
+  }
+
+  const stop = new AbortController();
+  const leave = () => stop.abort();
+  gone.addEventListener("abort", leave);
+  if (gone.aborted) leave();
+
+  let last: Purchase | undefined;
+  let watched = false;
+  let late: NodeJS.Timeout | undefined;
+  let given = 0;
+  let wake = () => {};
+  let ended = false;
+  let failure: unknown;
+
+  const buying = (async () => {
+    await account.ready(BigInt(maxBlocks) * price);
+    if (stop.signal.aborted) return;
+    await buy({ ...ask, wallet: account.wallet, provider, server, maxBlocks, seconds: SECONDS }, stop.signal, (purchase) => {
+      last = purchase;
+      if (purchase.channel && !watched) {
+        watched = true;
+        account.watch({ channel: purchase.channel, contract, deadline: purchase.deadline! }, said);
+      }
+      onChannel(purchase);
+      if (!purchase.searching) {
+        clearTimeout(late);
+        late = undefined;
+      }
+      late ??= purchase.searching ? setTimeout(() => {
+        failure ??= new Error(`The provider did not give the key of block ${purchase.signed}`);
+        stop.abort();
+        wake();
+      }, KEY_WAIT_MS) : undefined;
+      wake();
+    });
+  })().catch((error: unknown) => { failure ??= error; }).finally(() => {
+    // Only now is it certain that nothing more will be signed.
+    clearTimeout(late);
+    const signed = last?.signed ?? 0;
+    budget.settle(maxBlocks, signed, price);
+    if (last?.channel && last.opened === maxBlocks) account.forget(last.channel);
+    if (last?.stage === "failed") failure ??= last.error;
+    said(`${ask.model}: ${signed} ${signed === 1 ? "block" : "blocks"}, ${usdc(BigInt(signed) * price)}. Spent ${usdc(budget.spent)} of ${usdc(cap)}`);
+    ended = true;
+    wake();
+  });
+
+  try {
+    for (;;) {
+      const changed = new Promise<void>((resolve) => { wake = resolve; });
+      while (last && given < last.opened) yield last.blocks[given++]!.text!;
+      if (failure) throw failure;
+      if (ended) return;
+      await changed;
+    }
+  } finally {
+    gone.removeEventListener("abort", leave);
+    // The app may have left before the end. The purchase closes on its own.
+    stop.abort();
+    void buying;
+  }
+}
+
+function toChatError(error: unknown): ChatError {
+  if (error instanceof ChatError) return error;
+  const text = error instanceof Rejected ? explain(error, "en") : error instanceof Error ? error.message : String(error);
+  return new ChatError(502, "answer_failed", text);
+}
+
+const errorBody = ({ code, message }: ChatError, extra?: object) => ({
+  error: { message, type: code, param: null, code }, ...extra,
+});
+
+function send(response: ServerResponse, status: number, body: unknown): void {
+  // Without this header, OpenAI's clients would repeat a failed request, and pay for it again.
+  response.writeHead(status, { "content-type": "application/json", "x-should-retry": "false" });
+  response.end(JSON.stringify(body));
+}
+
+async function readBody(request: IncomingMessage): Promise<unknown> {
+  const parts: Buffer[] = [];
+  let size = 0;
+  for await (const part of request as AsyncIterable<Buffer>) {
+    size += part.length;
+    if (size > MAX_BODY) throw new ChatError(413, "invalid_request", "The request is too long");
+    parts.push(part);
+  }
+  try {
+    return JSON.parse(Buffer.concat(parts).toString("utf8"));
+  } catch {
+    throw new ChatError(400, "invalid_request", "The body is not valid JSON");
+  }
+}
+
+async function complete(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  const gone = new AbortController();
+  response.on("close", () => gone.abort());
+
+  const body = await readBody(request);
+  const provider = await getProvider();
+  const ask = readAsk(body, provider, options.model);
+
+  const id = `chatcmpl-${randomUUID()}`;
+  const created = Math.floor(Date.now() / 1_000);
+  let last: Purchase | undefined;
+  const details = () => ({
+    quarkpay: {
+      channel: last?.channel ?? null,
+      blocks: last?.opened ?? 0,
+      paid: Number(BigInt(last?.opened ?? 0) * (last?.price ?? 0n)) / 1e7,
+    },
+  });
+  const reason = () => finishReason(parts, last!.maxBlocks, provider.tokens_per_block);
+  const chunk = (delta: object, finish: string | null, extra?: object) =>
+    response.write(`data: ${JSON.stringify({
+      id, object: "chat.completion.chunk", created, model: ask.model,
+      choices: [{ index: 0, delta, finish_reason: finish }], ...extra,
+    })}\n\n`);
+
+  const parts: string[] = [];
+  const text = () => parts.join("");
+  try {
+    for await (const part of answer(ask, provider, gone.signal, (purchase) => { last = purchase; })) {
+      parts.push(part);
+      if (!ask.stream) continue;
+      // Headers wait for the first block, so an earlier error still has its own status.
+      if (!response.headersSent) {
+        response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+        chunk({ role: "assistant", content: part }, null);
+      } else {
+        chunk({ content: part }, null);
+      }
+    }
+    if (gone.signal.aborted) return;
+    if (!parts.length) throw new Error("The provider sent no answer");
+  } catch (error) {
+    const known = toChatError(error);
+    said(`Error: ${known.message}`);
+    // The text of the blocks that were paid goes along, so it is not lost.
+    if (!response.headersSent) return send(response, known.status, errorBody(known, last?.opened ? { ...details(), text: text() } : undefined));
+    response.end(`data: ${JSON.stringify(errorBody(known, details()))}\n\n`);
+    return;
+  }
+
+  if (ask.stream) {
+    chunk({}, reason(), details());
+    response.end("data: [DONE]\n\n");
+  } else {
+    send(response, 200, {
+      id, object: "chat.completion", created, model: ask.model,
+      choices: [{ index: 0, message: { role: "assistant", content: text(), refusal: null }, logprobs: null, finish_reason: reason() }],
+      ...details(),
+    });
+  }
+}
+
+/** Only programs on this machine may spend: not a web page, nor a name that points here. */
+function check({ headers }: IncomingMessage): void {
+  const local = headers.host === `localhost:${port}` || headers.host === `127.0.0.1:${port}`;
+  if (!local || headers.origin !== undefined) {
+    throw new ChatError(403, "forbidden", "This endpoint only answers programs on this machine, not web pages");
+  }
+}
+
+const http = createServer((request, response) => {
+  void (async () => {
+    try {
+      check(request);
+      const { pathname } = new URL(request.url ?? "/", "http://localhost");
+      if (request.method === "POST" && pathname === "/v1/chat/completions") return await complete(request, response);
+      if (request.method === "GET" && pathname === "/v1/models") {
+        const { models } = await getProvider();
+        return send(response, 200, {
+          object: "list", data: models.map(({ id }) => ({ id, object: "model", created: 0, owned_by: "quarkpay" })),
+        });
+      }
+      throw new ChatError(404, "not_found", "This endpoint has POST /v1/chat/completions and GET /v1/models");
+    } catch (error) {
+      const known = toChatError(error);
+      if (!response.headersSent) send(response, known.status, errorBody(known));
+      else response.end();
+    }
+  })();
+});
+
+http.on("error", (error: NodeJS.ErrnoException) =>
+  fail(error.code === "EADDRINUSE" ? `Port ${port} is in use. Pick another one with --port` : error.message));
+
+http.listen(port, "127.0.0.1", async () => {
+  try {
+    const provider = await getProvider();
+    if (options.model && !provider.models.some(({ id }) => id === options.model)) {
+      fail(`There is no model "${options.model}". This provider has: ${provider.models.map(({ id }) => id).join(", ")}`);
+    }
+    said("Getting the testnet account ready");
+    await account.ready(1n);
+    account.resume(said);
+    console.log(`
+  Base URL        http://localhost:${port}/v1
+  API key         any text, it is not used
+  Spending cap    ${usdc(cap)} of test money for this run
+  Account         ${account.wallet.address}
+  Models          ${provider.models.map(({ id, price_per_block }) => `${id} (${usdc(BigInt(price_per_block))} per block)`).join("\n                  ")}
+`);
+  } catch (error) {
+    fail(toChatError(error).message);
+  }
+});

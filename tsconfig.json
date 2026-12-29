@@ -11,5 +11,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["protocol", "scripts"]
+  "include": ["protocol", "proxy", "scripts"]
 }
