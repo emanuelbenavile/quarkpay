@@ -15,27 +15,27 @@ type Text = Record<Lang, string>;
 
 /** What the contract, or the USDC contract behind it, means when it says no to a buyer. */
 const CODES: Record<number, Text> = {
-  1: { en: "This deposit is not on Stellar. It may already be back in your account.", es: "Este depósito no está en Stellar. Puede que ya esté de vuelta en tu cuenta." },
-  4: { en: "The time to answer already passed. Ask again to get a new one.", es: "El tiempo para responder ya pasó. Pregunta de nuevo para tener otro." },
-  6: { en: "There is nothing left to collect in this deposit.", es: "No queda nada por cobrar en este depósito." },
-  9: { en: "The deadline has not passed on Stellar yet. Try again in a few seconds.", es: "El plazo todavía no vence en Stellar. Intenta de nuevo en unos segundos." },
-  10: { en: "Your account does not have enough USDC for this deposit. Get test money or pick a shorter answer.", es: "Tu cuenta no tiene USDC suficiente para este depósito. Consigue dinero de prueba o elige una respuesta más corta." },
-  11: { en: "This deposit was already made. Ask again to start a new one.", es: "Este depósito ya se hizo. Pregunta de nuevo para empezar otro." },
-  13: { en: "Your account cannot hold USDC yet. Get test money first.", es: "Tu cuenta todavía no puede tener USDC. Consigue dinero de prueba primero." },
+  1: { en: "This deposit is not on Stellar. It may already be back in your account.", es: "Este depósito no está en Stellar. Puede que ya esté de vuelta en tu cuenta.", pt: "Este depósito não está na Stellar. Talvez já esteja de volta na sua conta." },
+  4: { en: "The time to answer already passed. Ask again to get a new one.", es: "El tiempo para responder ya pasó. Pregunta de nuevo para tener otro.", pt: "O tempo para responder já passou. Pergunte de novo para ter outro." },
+  6: { en: "There is nothing left to collect in this deposit.", es: "No queda nada por cobrar en este depósito.", pt: "Não resta nada para cobrar neste depósito." },
+  9: { en: "The deadline has not passed on Stellar yet. Try again in a few seconds.", es: "El plazo todavía no vence en Stellar. Intenta de nuevo en unos segundos.", pt: "O prazo ainda não venceu na Stellar. Tente de novo em alguns segundos." },
+  10: { en: "Your account does not have enough USDC for this deposit. Get test money or pick a shorter answer.", es: "Tu cuenta no tiene USDC suficiente para este depósito. Consigue dinero de prueba o elige una respuesta más corta.", pt: "Sua conta não tem USDC suficiente para este depósito. Pegue dinheiro de teste ou escolha uma resposta mais curta." },
+  11: { en: "This deposit was already made. Ask again to start a new one.", es: "Este depósito ya se hizo. Pregunta de nuevo para empezar otro.", pt: "Este depósito já foi feito. Pergunte de novo para começar outro." },
+  13: { en: "Your account cannot hold USDC yet. Get test money first.", es: "Tu cuenta todavía no puede tener USDC. Consigue dinero de prueba primero.", pt: "Sua conta ainda não pode ter USDC. Pegue dinheiro de teste primeiro." },
 };
 
 /** Messages of the browser, of the server and of this page, and what to do about each one. */
 const KNOWN: [RegExp, Text][] = [
-  [/failed to fetch|load failed|network ?error/i, { en: "The page could not connect. Check your internet and try again.", es: "La página no pudo conectarse. Revisa tu internet e intenta de nuevo." }],
-  [/too many (questions|requests)/, { en: "You asked too many times in a row. Wait a minute and try again.", es: "Preguntaste muchas veces seguidas. Espera un minuto e intenta de nuevo." }],
-  [/free quota of today/, { en: "The AI used up its free quota for today. It comes back at 00:00 UTC. If you already made a deposit, you can take it back at the deadline.", es: "La IA agotó su cuota gratis de hoy. Vuelve a las 00:00 UTC. Si ya hiciste un depósito, puedes recuperarlo al vencer el plazo." }],
-  [/Stellar did not answer/, { en: "Stellar did not answer. Try again in a minute.", es: "Stellar no respondió. Intenta de nuevo en un minuto." }],
-  [/quote does not match|quote is not valid|quote was changed/, { en: "The AI changed the price it had shown, so nothing was paid. Ask again.", es: "La IA cambió el precio que había mostrado, así que no se pagó nada. Pregunta de nuevo." }],
-  [/never gave the key/, { en: "The AI never gave the last key, and it was not paid for it.", es: "La IA nunca entregó la última llave, y esa parte no se pagó." }],
-  [/stopped before finishing|answer was interrupted|model stopped|model returned nothing/, { en: "The AI stopped before it finished. Ask again.", es: "La IA se detuvo antes de terminar. Pregunta de nuevo." }],
-  [/too close to the deadline/, { en: "The time to answer ran out. Ask again.", es: "Se acabó el tiempo para responder. Pregunta de nuevo." }],
-  [/accepted a claim that it had to refuse/, { en: "The contract accepted a collection that it had to refuse.", es: "El contrato aceptó un cobro que tenía que rechazar." }],
-  [/not shown the key yet/, { en: "Stellar has not shown the key yet. Try again in a minute.", es: "Stellar todavía no muestra la llave. Intenta de nuevo en un minuto." }],
+  [/failed to fetch|load failed|network ?error/i, { en: "The page could not connect. Check your internet and try again.", es: "La página no pudo conectarse. Revisa tu internet e intenta de nuevo.", pt: "A página não conseguiu se conectar. Verifique sua internet e tente de novo." }],
+  [/too many (questions|requests)/, { en: "You asked too many times in a row. Wait a minute and try again.", es: "Preguntaste muchas veces seguidas. Espera un minuto e intenta de nuevo.", pt: "Você perguntou muitas vezes seguidas. Espere um minuto e tente de novo." }],
+  [/free quota of today/, { en: "The AI used up its free quota for today. It comes back at 00:00 UTC. If you already made a deposit, you can take it back at the deadline.", es: "La IA agotó su cuota gratis de hoy. Vuelve a las 00:00 UTC. Si ya hiciste un depósito, puedes recuperarlo al vencer el plazo.", pt: "A IA usou toda a cota grátis de hoje. Ela volta às 00:00 UTC. Se você já fez um depósito, pode recuperá-lo quando o prazo vencer." }],
+  [/Stellar did not answer/, { en: "Stellar did not answer. Try again in a minute.", es: "Stellar no respondió. Intenta de nuevo en un minuto.", pt: "A Stellar não respondeu. Tente de novo em um minuto." }],
+  [/quote does not match|quote is not valid|quote was changed/, { en: "The AI changed the price it had shown, so nothing was paid. Ask again.", es: "La IA cambió el precio que había mostrado, así que no se pagó nada. Pregunta de nuevo.", pt: "A IA mudou o preço que tinha mostrado, então nada foi pago. Pergunte de novo." }],
+  [/never gave the key/, { en: "The AI never gave the last key, and it was not paid for it.", es: "La IA nunca entregó la última llave, y esa parte no se pagó.", pt: "A IA nunca entregou a última chave, e essa parte não foi paga." }],
+  [/stopped before finishing|answer was interrupted|model stopped|model returned nothing/, { en: "The AI stopped before it finished. Ask again.", es: "La IA se detuvo antes de terminar. Pregunta de nuevo.", pt: "A IA parou antes de terminar. Pergunte de novo." }],
+  [/too close to the deadline/, { en: "The time to answer ran out. Ask again.", es: "Se acabó el tiempo para responder. Pregunta de nuevo.", pt: "O tempo para responder acabou. Pergunte de novo." }],
+  [/accepted a claim that it had to refuse/, { en: "The contract accepted a collection that it had to refuse.", es: "El contrato aceptó un cobro que tenía que rechazar.", pt: "O contrato aceitou uma cobrança que tinha que rejeitar." }],
+  [/not shown the key yet/, { en: "Stellar has not shown the key yet. Try again in a minute.", es: "Stellar todavía no muestra la llave. Intenta de nuevo en un minuto.", pt: "A Stellar ainda não mostra a chave. Tente de novo em um minuto." }],
 ];
 
 /** Says what went wrong and what to do, in the language of the page. */
@@ -46,11 +46,12 @@ export function explain(error: unknown, lang: Lang): string {
   if (!(error instanceof Rejected)) return message;
   if (typeof error.code === "number") {
     return CODES[error.code]?.[lang]
-      ?? { en: `Stellar rejected the transaction (error ${error.code}).`, es: `Stellar rechazó la transacción (error ${error.code}).` }[lang];
+      ?? { en: `Stellar rejected the transaction (error ${error.code}).`, es: `Stellar rechazó la transacción (error ${error.code}).`, pt: `A Stellar rejeitou a transação (erro ${error.code}).` }[lang];
   }
   const detail = message.replace(/^HostError: /, "");
   return {
     en: `Stellar could not complete the transaction (${detail}). Try again in a minute.`,
     es: `Stellar no pudo completar la transacción (${detail}). Intenta de nuevo en un minuto.`,
+    pt: `A Stellar não conseguiu completar a transação (${detail}). Tente de novo em um minuto.`,
   }[lang];
 }

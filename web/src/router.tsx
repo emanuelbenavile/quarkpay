@@ -1,4 +1,4 @@
-import { type AnchorHTMLAttributes, type MouseEvent, useSyncExternalStore } from "react";
+import { type AnchorHTMLAttributes, type MouseEvent, useEffect, useSyncExternalStore } from "react";
 
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((listener) => listener());
@@ -15,6 +15,11 @@ export function usePath(): string {
     (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
     () => location.pathname.replace(/\/+$/, "") || "/",
   );
+}
+
+/** Goes to the section in the address. It does not exist yet when the browser looks for it. */
+export function useSection(): void {
+  useEffect(() => { document.getElementById(location.hash.slice(1))?.scrollIntoView(); }, []);
 }
 
 export function Link({ href, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) {

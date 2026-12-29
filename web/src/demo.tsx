@@ -2,12 +2,11 @@ import { type ReactNode, useEffect, useState } from "react";
 import { testAccounts, type TestAccounts } from "./account.ts";
 import { Ask, clock, useCountdown, usdc } from "./ask.tsx";
 import { Backdrop } from "./backdrop.tsx";
-import { Logotype } from "./brand.tsx";
+import { Bar, Languages } from "./bar.tsx";
 import { CHEATS, runCheat, type Cheat, type Event } from "./cheats.ts";
 import { useLang, type Lang } from "./copy.ts";
 import { type Channel, getJson, links, type Provider, short, useSnapshot } from "./data.ts";
 import { explain } from "./errors.ts";
-import { Link } from "./router.tsx";
 import { TakeBack } from "./takeback.tsx";
 
 type Words = { name: string; how: string; why: string };
@@ -18,7 +17,7 @@ const TEXT = {
     locked: "Your other deposits",
     lockedIntro: "What was left over from earlier questions. You take it back when the time runs out, even if you closed the page.",
     deposit: "See the deposit", unlocks: (time: string) => `Yours again in ${time}`, taking: "Taking it back",
-    menu: "Main", console: "Console", home: "Home", creating: "Creating your test account on Stellar. It takes about 20 seconds.", failed: "The test account could not be created", retry: "Try again",
+    creating: "Creating your test account on Stellar. It takes about 20 seconds.", failed: "The test account could not be created", retry: "Try again",
     account: "Your test account", audited: "The contract has not been audited.",
     steal: "Now try to steal", stealIntro: "Here a dishonest AI plays against you. It is another test account of your browser and its answer is a fixed text, but the contract is the same one and every attempt is recorded on Stellar.",
     run: "Try it", running: "Trying", again: "Try it again", text: "The stars you see tonight left their light years ago.",
@@ -41,7 +40,7 @@ const TEXT = {
     locked: "Tus otros depósitos",
     lockedIntro: "Lo que sobró de preguntas anteriores. Lo recuperas cuando se acaba el tiempo, aunque hayas cerrado la página.",
     deposit: "Ver el depósito", unlocks: (time: string) => `Vuelve a ser tuyo en ${time}`, taking: "Recuperando",
-    menu: "Principal", console: "Panel", home: "Inicio", creating: "Creando tu cuenta de prueba en Stellar. Tarda unos 20 segundos.", failed: "No se pudo crear la cuenta de prueba", retry: "Intentar de nuevo",
+    creating: "Creando tu cuenta de prueba en Stellar. Tarda unos 20 segundos.", failed: "No se pudo crear la cuenta de prueba", retry: "Intentar de nuevo",
     account: "Tu cuenta de prueba", audited: "El contrato no está auditado.",
     steal: "Ahora intenta robar", stealIntro: "Aquí juega contra ti una IA tramposa. Es otra cuenta de prueba de tu navegador y su respuesta es un texto fijo, pero el contrato es el mismo y cada intento queda registrado en Stellar.",
     run: "Intentarlo", running: "Intentando", again: "Intentarlo de nuevo", text: "Las estrellas que ves esta noche soltaron su luz hace años.",
@@ -59,12 +58,34 @@ const TEXT = {
     balances: (you: string[], ai: string[]) => `Tu saldo: ${you[0]} USDC antes, ${you[1]} después. La IA: ${ai[0]} antes, ${ai[1]} después`,
     see: "Verlo en Stellar", broke: "El intento no pudo terminar",
   },
+  pt: {
+    title: "Faça uma pergunta e veja como ela é paga", intro: "Emprestamos uma conta com dinheiro de teste. Os pagamentos são transações reais na testnet da Stellar.",
+    locked: "Seus outros depósitos",
+    lockedIntro: "O que sobrou de perguntas anteriores. Você recupera quando o tempo acaba, mesmo que tenha fechado a página.",
+    deposit: "Ver o depósito", unlocks: (time: string) => `Volta a ser seu em ${time}`, taking: "Recuperando",
+    creating: "Criando sua conta de teste na Stellar. Leva uns 20 segundos.", failed: "Não foi possível criar a conta de teste", retry: "Tentar de novo",
+    account: "Sua conta de teste", audited: "O contrato não foi auditado.",
+    steal: "Agora tente roubar", stealIntro: "Aqui uma IA desonesta joga contra você. É outra conta de teste do seu navegador e a resposta dela é um texto fixo, mas o contrato é o mesmo e cada tentativa fica registrada na Stellar.",
+    run: "Tentar", running: "Tentando", again: "Tentar de novo", text: "As estrelas que você vê esta noite soltaram sua luz há anos.",
+    cheats: {
+      vanish: { name: "Ficar com o depósito e sumir", how: "Você deposita para 3 blocos. A IA entrega um, cobra por ele e some.", why: "A IA só recebeu pelo bloco que entregou. O resto voltou para você." },
+      keepKey: { name: "Cobrar e guardar a chave", how: "Você assina o pagamento e a IA nunca envia a chave que abre o texto.", why: "Para cobrar, ela teve que publicar a chave na Stellar. Você a leu ali e abriu seu texto." },
+      fakeKey: { name: "Cobrar com uma chave falsa", how: "A IA tem seu pagamento assinado e tenta cobrar com uma chave que não abre nada.", why: "O contrato confere a chave antes de pagar. Com uma falsa não se cobra nada." },
+      claimTwice: { name: "Cobrar duas vezes", how: "A IA cobra um bloco e envia a mesma cobrança de novo.", why: "Cada bloco é pago uma vez. O contrato lembra o que já pagou." },
+      otherChannel: { name: "Usar o pagamento de outra compra", how: "Você faz duas compras. A IA pega o pagamento assinado da primeira para cobrar a segunda.", why: "Sua assinatura diz para qual compra ela vale. Em qualquer outra não vale nada." },
+    } satisfies Record<Cheat, Words>,
+    opened: (n: number, usd: string) => `Você deposita ${usd} USDC para ${n} ${n === 1 ? "bloco" : "blocos"}`, openedOther: (usd: string) => `Você faz uma segunda compra de ${usd} USDC`,
+    opensBlock: "O primeiro bloco se abre", gone: "A IA some sem entregar o resto", kept: "A IA pega seu pagamento assinado e não responde",
+    collected: (usd: string) => `A IA cobra ${usd} USDC`, found: "Você lê a chave na Stellar e abre o texto", rejected: "A Stellar rejeita a cobrança",
+    reason: "Erro", balance: (usd: string) => `O saldo da IA não mudou: ${usd} USDC`, waiting: (time: string) => `Você espera o prazo vencer: ${time}`, waited: "O prazo venceu", recovered: (usd: string) => `Você recupera ${usd} USDC`,
+    balances: (you: string[], ai: string[]) => `Seu saldo: ${you[0]} USDC antes, ${you[1]} depois. A IA: ${ai[0]} antes, ${ai[1]} depois`,
+    see: "Ver na Stellar", broke: "A tentativa não pôde terminar",
+  },
 };
 
 export function Demo() {
   const [lang, setLang] = useLang();
   const t = TEXT[lang];
-  const other = lang === "es" ? "en" : "es";
   const [ready, setReady] = useState<{ accounts: TestAccounts; provider: Provider }>();
   const [error, setError] = useState<unknown>();
   const [attempt, setAttempt] = useState(0);
@@ -83,11 +104,8 @@ export function Demo() {
   return (
     <div className="landing demo">
       <Backdrop />
-      <header className="bar">
-        <Link href="/" aria-label={`QuarkPay, ${t.home}`}><Logotype /></Link>
-        <nav aria-label={t.menu}><Link href="/console">{t.console}</Link></nav>
-        <button type="button" lang={other} onClick={() => setLang(other)}>{lang === "es" ? "English" : "Español"}</button>
-      </header>
+      <Bar lang={lang} />
+      <Languages lang={lang} setLang={setLang} place="corner" />
       <main>
         <div className="intro" data-calm><h1>{t.title}</h1><p>{t.intro}</p></div>
         <section className="sheet">
@@ -105,6 +123,7 @@ export function Demo() {
         {ready && <Deposits {...ready} lang={lang} current={current} />}
         {ready && <Cheats {...ready} lang={lang} />}
       </main>
+      <Languages lang={lang} setLang={setLang} place="foot" />
     </div>
   );
 }

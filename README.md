@@ -89,6 +89,14 @@ The last command has two buyers open a channel each at the same moment, then pay
 
 Each buyer started with 1 USDC. They ended with 0.99 and 0.95, and the providers were paid 0.01 and 0.05.
 
+### Your first answer
+
+Buys one answer from the live server with a new account and prints it. It is the shortest complete buyer, and the one the [docs](https://quarkpay.emanuel-benavides.workers.dev/docs) explain:
+
+```sh
+node scripts/first-answer.ts "What is a payment channel?"
+```
+
 ### Provider server
 
 A Cloudflare Worker that quotes a price, runs an open model and sells its answer block by block. To check the one that is live, in about a minute:

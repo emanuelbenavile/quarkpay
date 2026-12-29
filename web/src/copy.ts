@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 
-export type Lang = "es" | "en";
+export type Lang = "es" | "en" | "pt";
+export const LANGS: [Lang, string][] = [["es", "Español"], ["en", "English"], ["pt", "Português"]];
 
 interface Copy {
-  menu: string; how: string; code: string; panel: string; demo: string;
-  promise: string; heroStellar: string; onStellar: string; closing: string; fine: string;
+  menu: string; language: string; how: string; console: string; panel: string; demo: string;
+  promise: string; heroStellar: string; closing: string; fine: string; notice: string;
   problem: { title: string; text: string[] };
-  steps: { title: string; text: string; stellar: string }[];
+  steps: { title: string; text: string }[];
+  /** What the moving drawing says: its description, the name under the contract, one word group per open block. */
+  scene: string; theContract: string; words: string[]; pause: string; play: string;
   benefits: { title: string; line: string; proof: string }[];
   who: { title: string; cases: [string, string][] };
   stellar: { title: string; text: string; contract: string; last: string; network: string; testnet: string };
@@ -14,10 +17,9 @@ interface Copy {
 
 export const TEXTS: Record<Lang, Copy> = {
   es: {
-    menu: "Secciones", how: "Cómo funciona", code: "Código", panel: "Abrir el panel", demo: "Probar la demo",
+    menu: "Secciones", language: "Idioma", how: "Cómo funciona", console: "Consola", panel: "Abrir el panel", demo: "Probar la demo",
     promise: "Paga la IA por lo que responde, a tu medida.",
     heroStellar: "El contrato en Stellar guarda el dinero hasta que llega la respuesta.",
-    onStellar: "En Stellar:",
     problem: {
       title: "Pagó 3 veces y no recibió nada",
       text: [
@@ -26,13 +28,12 @@ export const TEXTS: Record<Lang, Copy> = {
       ],
     },
     steps: [
-      { title: "Pones un tope", text: "Eliges lo máximo que puede costar la respuesta. Ese dinero queda en el contrato, no en manos de la IA.",
-        stellar: "el contrato guarda el depósito y la fecha límite." },
-      { title: "Pagas por partes", text: "La respuesta llega cerrada, en bloques de hasta 100 tokens. Firmas el pago de un bloque y recibes la llave que lo abre.",
-        stellar: "nada que esperar. Cada firma vale ante el contrato, y todas se cobran en una sola transacción." },
-      { title: "Recuperas lo que no usaste", text: "Pagaste solo los bloques que abriste. El resto lo recuperas cuando vence el plazo.",
-        stellar: "el contrato te devuelve el resto. Nadie tiene que aprobarlo." },
+      { title: "Pones un tope", text: "Eliges lo máximo que puede costar la respuesta. Ese dinero queda en el contrato, no en manos de la IA." },
+      { title: "Pagas por partes", text: "La respuesta llega cerrada, en bloques de hasta 100 tokens. Firmas el pago de un bloque y recibes la llave que lo abre." },
+      { title: "Recuperas lo que no usaste", text: "Pagaste solo los bloques que abriste. El resto lo recuperas cuando vence el plazo." },
     ],
+    scene: "Una respuesta cerrada en cuatro bloques. El depósito queda en el contrato. Cada pago se vuelve la llave que abre un bloque, y lo que no se usa regresa.",
+    theContract: "El contrato", words: ["La luz azul", "se dispersa", "en el aire"], pause: "Pausar", play: "Reproducir",
     benefits: [
       { title: "Sin respuesta, no hay cobro", line: "Lo que la IA no entrega vuelve a ti.",
         proof: "Para cobrar un bloque, el proveedor tiene que publicar la llave que lo abre. Si se la guarda, no cobra." },
@@ -56,12 +57,12 @@ export const TEXTS: Record<Lang, Copy> = {
     },
     closing: "Haz una pregunta. Paga solo lo que llegue.",
     fine: "QuarkPay funciona en Stellar testnet, con dinero de prueba. El contrato no está auditado.",
+    notice: "QuarkPay es un software independiente. No está afiliado a la Stellar Development Foundation, ni patrocinado o respaldado por ella.",
   },
   en: {
-    menu: "Sections", how: "How it works", code: "Code", panel: "Open the console", demo: "Try the demo",
+    menu: "Sections", language: "Language", how: "How it works", console: "Console", panel: "Open the console", demo: "Try the demo",
     promise: "Pay AI for what it answers, on your terms.",
     heroStellar: "A Stellar contract holds the money until the answer arrives.",
-    onStellar: "On Stellar:",
     problem: {
       title: "Paid 3 times. Got nothing.",
       text: [
@@ -70,13 +71,12 @@ export const TEXTS: Record<Lang, Copy> = {
       ],
     },
     steps: [
-      { title: "Set a cap", text: "Choose the most an answer can cost. The money sits in the contract, not with the AI.",
-        stellar: "the contract holds the deposit and the deadline." },
-      { title: "Pay piece by piece", text: "The answer arrives locked, in blocks of up to 100 tokens. Sign for one block and you get the key that opens it.",
-        stellar: "nothing to wait for. The contract honors every signature, and one transaction collects them all." },
-      { title: "Take back the rest", text: "You paid only for the blocks you opened. Once the deadline passes, the rest is yours to collect.",
-        stellar: "the contract returns the rest. Nobody has to approve it." },
+      { title: "Set a cap", text: "Choose the most an answer can cost. The money sits in the contract, not with the AI." },
+      { title: "Pay piece by piece", text: "The answer arrives locked, in blocks of up to 100 tokens. Sign for one block and you get the key that opens it." },
+      { title: "Take back the rest", text: "You paid only for the blocks you opened. Once the deadline passes, the rest is yours to collect." },
     ],
+    scene: "An answer locked in four blocks. The deposit sits in the contract. Each payment turns into the key that opens one block, and what is not used goes back.",
+    theContract: "The contract", words: ["Blue light", "scatters", "in the air"], pause: "Pause", play: "Play",
     benefits: [
       { title: "No answer, no charge", line: "What the AI doesn’t deliver comes back to you.",
         proof: "To collect for a block, the provider has to publish the key that opens it. If it keeps the key, it doesn’t get paid." },
@@ -100,6 +100,50 @@ export const TEXTS: Record<Lang, Copy> = {
     },
     closing: "Ask a question. Pay for what arrives.",
     fine: "QuarkPay runs on Stellar testnet, with test money. The contract has not been audited.",
+    notice: "This is independent software, not affiliated with, sponsored or endorsed by the Stellar Development Foundation.",
+  },
+  pt: {
+    menu: "Seções", language: "Idioma", how: "Como funciona", console: "Console", panel: "Abrir o console", demo: "Testar a demo",
+    promise: "Pague a IA pelo que ela responde, na sua medida.",
+    heroStellar: "O contrato na Stellar guarda o dinheiro até a resposta chegar.",
+    problem: {
+      title: "Pagou 3 vezes e não recebeu nada",
+      text: [
+        "Um builder mostrou isso na testnet: um cliente x402 padrão pagou três vezes e a resposta nunca chegou.",
+        "Quando uma requisição paga falha, seu app não sabe se o dinheiro saiu. E hoje a IA é paga antes de ser lida.",
+      ],
+    },
+    steps: [
+      { title: "Você define um teto", text: "Escolha o máximo que a resposta pode custar. Esse dinheiro fica no contrato, não nas mãos da IA." },
+      { title: "Paga por partes", text: "A resposta chega fechada, em blocos de até 100 tokens. Você assina o pagamento de um bloco e recebe a chave que o abre." },
+      { title: "Recupera o que não usou", text: "Você pagou só pelos blocos que abriu. O resto você recupera quando o prazo vence." },
+    ],
+    scene: "Uma resposta fechada em quatro blocos. O depósito fica no contrato. Cada pagamento vira a chave que abre um bloco, e o que não é usado volta.",
+    theContract: "O contrato", words: ["A luz azul", "se espalha", "no ar"], pause: "Pausar", play: "Reproduzir",
+    benefits: [
+      { title: "Sem resposta, sem cobrança", line: "O que a IA não entrega volta para você.",
+        proof: "Para cobrar um bloco, o provedor precisa publicar a chave que o abre. Se ficar com ela, não recebe." },
+      { title: "Você define o teto", line: "O contrato não deixa cobrar nem um centavo a mais.",
+        proof: "Um bloco do Llama 3.1 8B custa 0,01 USDC. Com um teto de 20 blocos, o máximo que você paga é 0,20 USDC." },
+      { title: "Sem API keys. Sem assinaturas.", line: "Sua carteira é sua conta.",
+        proof: "Assine e pergunte. Sem cadastro, sem chave para guardar, sem plano mensal." },
+    ],
+    who: {
+      title: "Para quem tem um app com IA",
+      cases: [
+        ["Atendimento ao cliente", "Uma pergunta curta custa pouco e uma longa, o que durou. Você não paga um plano pelos dias tranquilos."],
+        ["Agentes", "Seu agente paga sozinho cada resposta, com um teto que não pode passar nem quando erra."],
+        ["Apps com IA", "Ofereça um modelo sem guardar mais uma API key. Se ele cair no meio da resposta, você paga até onde chegou."],
+      ],
+    },
+    stellar: {
+      title: "Um contrato na Stellar cuida do dinheiro",
+      text: "Nem você nem o provedor podem movê-lo por conta própria. O contrato paga quando vê a chave e a assinatura corretas, e devolve o resto.",
+      contract: "Contrato", last: "Último pagamento", network: "Rede", testnet: "Testnet, com dinheiro de teste",
+    },
+    closing: "Faça uma pergunta. Pague só pelo que chegar.",
+    fine: "O QuarkPay funciona na testnet da Stellar, com dinheiro de teste. O contrato não foi auditado.",
+    notice: "O QuarkPay é um software independente. Não é afiliado à Stellar Development Foundation, nem patrocinado ou endossado por ela.",
   },
 };
 
@@ -115,7 +159,7 @@ function saveLang(lang: Lang) {
 export function useLang(): [Lang, (lang: Lang) => void] {
   const [lang, setLang] = useState<Lang>(() => {
     const wanted = new URLSearchParams(location.search).get("lang") ?? savedLang() ?? navigator.language;
-    return wanted.startsWith("es") ? "es" : "en";
+    return LANGS.find(([code]) => wanted.startsWith(code))?.[0] ?? "en";
   });
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
   return [lang, (next) => { saveLang(next); setLang(next); }];

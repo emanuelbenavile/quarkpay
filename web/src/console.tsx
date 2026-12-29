@@ -10,6 +10,7 @@ import { median, useRuns } from "./runs.ts";
 import { TakeBack } from "./takeback.tsx";
 import { chartOf, type Period, PERIODS, salesOf, totalsOf, type View, viewOf } from "./usage.ts";
 import { useWallet } from "./wallet.ts";
+import { Copy } from "./copy-button.tsx";
 
 // It brings the whole Stellar SDK. The rest of the console only reads.
 const Playground = lazy(() => import("./playground.tsx").then(({ Playground }) => ({ default: Playground })));
@@ -369,14 +370,4 @@ function Api({ snapshot: { provider } }: { snapshot: Snapshot }) {
       <p className="note">The first two and the last work as they are. The others need a channel: <a href={`${links.code}/blob/main/scripts/testnet-worker.ts`}>this script</a> opens one and goes through the whole answer.</p>
     </>
   );
-}
-
-function Copy({ text }: { text: string }) {
-  const [done, setDone] = useState(false);
-  const copy = async () => {
-    await navigator.clipboard.writeText(text);
-    setDone(true);
-    setTimeout(() => setDone(false), 2_000);
-  };
-  return <button type="button" className="quiet" onClick={copy}>{done ? "Copied" : "Copy"}</button>;
 }
