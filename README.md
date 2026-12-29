@@ -1,79 +1,75 @@
+<p align="center">
+  <a href="https://quarkpay.emanuel-benavides.workers.dev"><img src=".github/assets/banner.svg" width="100%" alt="QuarkPay. Pay AI on delivery. Each block of the answer opens only when it is paid. Stellar settles it."></a>
+</p>
+
+<p align="center">
+  <a href="https://quarkpay.emanuel-benavides.workers.dev"><b>Website</b></a> ·
+  <a href="https://quarkpay.emanuel-benavides.workers.dev/demo"><b>Demo, no wallet needed</b></a> ·
+  <a href="https://quarkpay.emanuel-benavides.workers.dev/console"><b>Console</b></a> ·
+  <a href="https://quarkpay.emanuel-benavides.workers.dev/docs"><b>Docs</b></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/emanuelbenavile/quarkpay/actions"><img alt="Checks" src="https://img.shields.io/github/actions/workflow/status/emanuelbenavile/quarkpay/checks.yml?branch=main&label=checks&style=flat-square&labelColor=00021e"></a>
+  <a href="https://stellar.expert/explorer/testnet/contract/CCDLDOG35XVFCRT7VRJ5FXYG54U7MZSZ42Z3YTGZS3KUAP67RMEZL3NC"><img alt="Runs on Stellar testnet" src="https://img.shields.io/badge/Stellar-testnet-61177c?logo=stellar&logoColor=f1c9fe&style=flat-square&labelColor=00021e"></a>
+  <a href="#use-it-from-your-app"><img alt="API in the OpenAI format" src="https://img.shields.io/badge/API-OpenAI_format-61177c?x=1&style=flat-square&labelColor=00021e"></a>
+  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache_2.0-61177c?x=1&style=flat-square&labelColor=00021e"></a>
+</p>
+
 # QuarkPay
 
-**Pay AI per block of tokens. If the block never comes, neither does the payment.**
+**Pay AI on delivery. Each block of the answer opens only when it is paid, and Stellar settles it.**
 
-[Website](https://quarkpay.emanuel-benavides.workers.dev) · [Demo, no wallet needed](https://quarkpay.emanuel-benavides.workers.dev/demo) · [Console, with Google or your wallet, on testnet](https://quarkpay.emanuel-benavides.workers.dev/console)
-
-The AI's answer arrives locked, in blocks of up to 100 tokens. The buyer signs a voucher for a block and gets the key that opens it. If the provider keeps the key, the Stellar contract settles it: the only way to collect is to publish that key on chain, in the same transaction as the payment.
+**What it is.** A way to buy AI answers block by block, in USDC. The answer arrives locked, in blocks of up to 100 tokens. The buyer signs a voucher for a block and gets the key that opens it.
 
 **The problem.** Paying an AI per use means someone goes first. Pay up front and the answer may never come; answer first and the payment may never come. A meter counts tokens, but it does not fix that.
 
+**Why it needs Stellar.** If the provider keeps the key, a Soroban contract settles it: the only way to collect is to publish that key on chain, in the same transaction as the payment. Without the contract, someone has to be trusted to hold the money or the key.
+
 **Who it is for.** Agents and apps that buy inference from providers they do not know, and providers that sell without asking for accounts or credit cards.
 
-## Status
-
-| Part | State |
-|---|---|
-| Contract: open, claim, recover | Done, tested on the compiled file |
-| Testnet deployment | Done, and the code on chain has the same hash as the local build |
-| Payments and cheats on testnet | Done, every balance checked. [Transactions below](#payments-on-testnet) |
-| Provider server: sells a real model's answer in locked blocks | Done, tested on testnet. [How to check it](#provider-server) |
-| [Demo](https://quarkpay.emanuel-benavides.workers.dev/demo): ask, pay, read, recover, and try to cheat | Done. It creates a test account for you and every payment is a real testnet transaction |
-| [Console](https://quarkpay.emanuel-benavides.workers.dev/console): ask, pay, read and recover with your own wallet, and see your usage, models and channels | Done. Opens with Varial (formerly Freighter), xBull, LOBSTR, Albedo and five more. Paid on testnet with simulated Varial and Rabet extensions, not yet with the real ones. Google, or a wallet from another network such as MetaMask or Phantom, gives you a Stellar wallet through Privy. MetaMask and Phantom were tested with simulated extensions, Google not yet with a real account |
-| [Local endpoint](#use-it-from-your-app) in the OpenAI format, so an app only changes its base URL | Done, tested on testnet with OpenAI's own client, unmodified |
-| [Checks on every pull request](https://github.com/emanuelbenavile/quarkpay/actions): contract, server and web | Done |
-
-**Unfinished**
-
-- **Money back for a wrong answer** ([#24](https://github.com/emanuelbenavile/quarkpay/issues/24)). Today you are protected if a block does not come, not if it is wrong.
-- **Starting a purchase with x402** ([#22](https://github.com/emanuelbenavile/quarkpay/issues/22)).
-
-Nothing here is audited. It runs on testnet only: do not use it with real money.
-
-## How to run
-
-Needs [Rust](https://rustup.rs) 1.91+ with the `wasm32v1-none` target, and [Stellar CLI](https://developers.stellar.org/docs/tools/cli/install-cli) 30+. No keys, accounts or environment variables to build and test.
+**Try it.** The [demo](https://quarkpay.emanuel-benavides.workers.dev/demo) creates a test account for you. Ask something, watch each block get paid, then try to cheat. From a terminal, with Node.js 22.18+:
 
 ```sh
-rustup target add wasm32v1-none
-./scripts/check.sh
+npm install
+node scripts/first-answer.ts "What is a payment channel?"
 ```
 
-It builds the contract, runs the tests on the Rust code and again on the compiled file, and prints that file's hash.
+<table>
+  <tr>
+    <td width="50%"><a href="https://quarkpay.emanuel-benavides.workers.dev/demo"><img src=".github/assets/demo.png" alt="The demo: an answer with 0.04 USDC deposited, what was paid for its blocks, and what comes back"></a></td>
+    <td width="50%"><a href="https://quarkpay.emanuel-benavides.workers.dev/console"><img src=".github/assets/console.png" alt="The console: payments, blocks and channels read from Stellar testnet"></a></td>
+  </tr>
+  <tr>
+    <td><b>Demo.</b> A real answer, what it cost and what comes back.</td>
+    <td><b>Console.</b> Every payment, read from Stellar testnet.</td>
+  </tr>
+</table>
 
-```sh
-./scripts/break-it.py   # needs Python 3; run check.sh first
-```
+## How it works
 
-This one removes or weakens the contract's checks one at a time, in temporary copies, and confirms that a test fails each time. Today it catches 27 of 27.
+<img src=".github/assets/payment.svg" width="100%" alt="Four steps: set a cap, get the answer locked, pay to open each block, settle once.">
 
-### Check the deployed contract
+1. **Set a cap.** The buyer deposits the most it can spend in a Stellar contract.
+2. **Get it locked.** The answer arrives in blocks of up to 100 tokens, all closed.
+3. **Pay to open.** A signed voucher for a block brings the key that opens it. No transaction is needed for each block.
+4. **Settle once.** One transaction pays every open block. After the deadline, the buyer recovers the rest.
+
+| | Who goes first | If the answer never comes | On-chain transactions |
+|---|---|---|---|
+| Pay up front | The buyer | The buyer already paid | One per payment |
+| Pay at the end | The provider | Nothing to pay, but the buyer can also keep a good answer and not pay | One per payment |
+| Pay by meter | Whoever trusts the count | Tokens are counted, delivery is not proven | Depends on the meter |
+| **QuarkPay** | **Nobody, beyond one block** | **The provider cannot collect a block without publishing its key** | **Open, claim and, if something is left, recover** |
+
+## Proof on testnet
 
 | | |
 |---|---|
 | Contract on testnet | [`CCDLDOG35XVFCRT7VRJ5FXYG54U7MZSZ42Z3YTGZS3KUAP67RMEZL3NC`](https://stellar.expert/explorer/testnet/contract/CCDLDOG35XVFCRT7VRJ5FXYG54U7MZSZ42Z3YTGZS3KUAP67RMEZL3NC) |
 | SHA-256 of its code | `e8cf6e00de70192651341d57546c364c16e3140a31e0e818c3ce09ef7aac3b83` |
 
-`check.sh` prints the hash of your own build. It matches with Rust 1.100.1 and Stellar CLI 30.1.0, both on macOS (arm64) and on Linux (x64), where [every pull request is checked](https://github.com/emanuelbenavile/quarkpay/actions). Other versions can produce a different file from the same code.
-
-To deploy your own copy, run `./scripts/deploy-testnet.sh`. It creates a test account the first time, deploys, and stops if the code on chain is not the file you built.
-
-| Variable | Used for |
-|---|---|
-| `STELLAR` | Optional. Path to another Stellar CLI binary |
-| `IDENTITY` | Optional. Stellar CLI identity that deploys. Default: `quarkpay-deployer` |
-
-### Payments on testnet
-
-Needs [Node.js](https://nodejs.org) 22.18+. No keys to set up: it creates its own accounts and buys test USDC.
-
-```sh
-npm install
-npm test                    # key chain, vouchers and locked blocks
-npm run testnet:payments    # about 1.5 minutes
-```
-
-The last command has two buyers open a channel each at the same moment, then pays, cheats and recovers on the real testnet. It compares USDC balances after every step and stops if one is off. These are the transactions of one run:
+One command has two buyers open a channel each at the same moment, then pays, cheats and recovers on the real testnet. It compares USDC balances after every step and stops if one is off. These are the transactions of one run:
 
 | Step | Result | Transaction |
 |---|---|---|
@@ -89,15 +85,29 @@ The last command has two buyers open a channel each at the same moment, then pay
 
 Each buyer started with 1 USDC. They ended with 0.99 and 0.95, and the providers were paid 0.01 and 0.05.
 
-### Your first answer
+Run it yourself with `npm run testnet:payments`. The contract's tests also catch 27 of 27 checks removed or weakened on purpose.
 
-Buys one answer from the live server with a new account and prints it. It is the shortest complete buyer, and the one the [docs](https://quarkpay.emanuel-benavides.workers.dev/docs) explain:
+## What works today
 
-```sh
-node scripts/first-answer.ts "What is a payment channel?"
-```
+| Part | State |
+|---|---|
+| Contract: open, claim, recover | Done, tested on the compiled file |
+| Testnet deployment | Done, and the code on chain has the same hash as the local build |
+| Payments and cheats on testnet | Done, every balance checked. [Transactions above](#proof-on-testnet) |
+| Provider server: sells a real model's answer in locked blocks | Done, tested on testnet. [How to check it](#architecture) |
+| [Demo](https://quarkpay.emanuel-benavides.workers.dev/demo): ask, pay, read, recover, and try to cheat | Done. It creates a test account for you and every payment is a real testnet transaction |
+| [Console](https://quarkpay.emanuel-benavides.workers.dev/console): ask, pay, read and recover with your own wallet, and see your usage, models and channels | Done. Opens with Varial (formerly Freighter), xBull, LOBSTR, Albedo and five more. Paid on testnet with simulated Varial and Rabet extensions, not yet with the real ones. Google, or a wallet from another network such as MetaMask or Phantom, gives you a Stellar wallet through Privy. MetaMask and Phantom were tested with simulated extensions, Google not yet with a real account |
+| [Local endpoint](#use-it-from-your-app) in the OpenAI format, so an app only changes its base URL | Done, tested on testnet with OpenAI's own client, unmodified |
+| [Checks on every pull request](https://github.com/emanuelbenavile/quarkpay/actions): contract, server and web | Done |
 
-### Use it from your app
+**Unfinished**
+
+- **Money back for a wrong answer** ([#24](https://github.com/emanuelbenavile/quarkpay/issues/24)). Today you are protected if a block does not come, not if it is wrong.
+- **Starting a purchase with x402** ([#22](https://github.com/emanuelbenavile/quarkpay/issues/22)).
+
+Nothing here is audited. It runs on testnet only: do not use it with real money.
+
+## Use it from your app
 
 One command starts an endpoint in the OpenAI format on your own machine:
 
@@ -123,6 +133,9 @@ for await (const part of stream) process.stdout.write(part.choices[0]?.delta.con
 
 The program opens the channel, checks each key, signs a voucher per block and gives your app plain text. The first time, it creates a testnet account with test money and keeps its key in `.quarkpay/`, which git ignores.
 
+<details>
+<summary><b>Options and limits of the local endpoint</b></summary>
+
 | Option | What it does |
 |---|---|
 | `--cap 0.5` | The most USDC this run can spend. Default: 1. When it is reached, requests get a 429 and nothing is signed |
@@ -137,63 +150,16 @@ The program opens the channel, checks each key, signs a voucher per block and gi
 - **Only programs on your machine can use it.** Web pages are refused.
 - **Run one at a time.** Two of them would send transactions from the same account and get in each other's way.
 
-### Provider server
+</details>
 
-A Cloudflare Worker that quotes a price, runs an open model and sells its answer block by block. To check the one that is live, in about a minute:
+## Architecture
 
-```sh
-WORKER_URL=https://quarkpay.emanuel-benavides.workers.dev npm run testnet:worker
-```
+<img src=".github/assets/architecture.svg" width="100%" alt="The buyer and the AI provider exchange questions, vouchers, locked blocks and keys off chain. The Stellar contract holds the deposit and settles.">
 
-It buys two real answers, one from each model. In one the buyer pays one block and leaves, and the provider must collect it with nobody calling the server again. In the other the buyer pays every block, checks each key against the one before it, and tries a changed quote, a second channel for the same quote, a voucher from another channel and a block that is not written yet. At the end the provider's balance must have grown by exactly the blocks that were opened.
+The buyer and the provider talk over HTTP: question and vouchers one way, locked blocks and keys the other. The contract on Stellar holds the USDC deposit. The buyer calls `open` and `recover`, and the provider calls `claim`, which publishes the key.
 
-### Run the website and the server
-
-You need a free Cloudflare account, because the model runs on [Workers AI](https://developers.cloudflare.com/workers-ai/) even in local development:
-
-```sh
-npm install
-npx wrangler login
-npm run server:account    # once: creates the provider's testnet account
-npm run build             # the website
-npm run server            # leave it running, then open http://localhost:8787
-npm run testnet:worker    # optional, in another terminal: the check above, on your server
-```
-
-To deploy your own copy to Cloudflare Workers, after those steps:
-
-```sh
-npx wrangler deploy -c server/wrangler.jsonc --secrets-file server/.dev.vars
-```
-
-The secrets are uploaded to Cloudflare and never enter the repository. Later deploys do not need `--secrets-file`. The website and the server share one address, so there is nothing else to set up.
-
-### Requests
-
-| Request | Body | Answer |
-|---|---|---|
-| `GET /provider` | | The contract, the provider's address, and the models with their prices |
-| `GET /channels` | | What the network recorded in the last days: channels opened, claims and recoveries, each with its transaction |
-| `POST /quotes` | `model`, `max_blocks`, optional `seconds` | A `quote` and its `anchor`. Open the channel with exactly those terms |
-| `POST /answers/:anchor` | `quote`, `channel`, `messages`, optional `temperature` | One JSON object per line, as the model writes: `{"block":1,"sealed":"..."}`, and at the end `{"end":{"blocks":2}}`. Asking again returns the same blocks |
-| `POST /answers/:anchor/vouchers` | `blocks`, `signature` | The `key` of that block, which also gives the earlier ones |
-
-- **The server reads the channel from the contract before running the model:** token, price, anchor, number of blocks, provider and deadline.
-- **No quote is stored.** The last key is an HMAC of the quote, so a changed quote leads to another anchor.
-- **Each block is locked with AES-GCM.** Its key goes through HKDF first, because a plain SHA-256 of it is the previous key, which the buyer already has.
-- **One claim per answer.** The server collects when every block is paid, or after 30 quiet seconds, or one minute before the deadline. If Stellar does not answer, it tries again every 5 seconds.
-- **Claims go through a queue,** because Stellar numbers the transactions of an account and two sent at once would take the same number.
-- **Questions and unlocked text are not stored.** The locked blocks are deleted at the deadline.
-- **Each visitor has a limit:** 10 questions and 300 requests a minute. Past it the server answers 429, and the page says to wait.
-- **When the free quota of the models runs out, the server stops quoting** (503) until 00:00 UTC, so nobody deposits for an answer that cannot be written. The page says so and never shows a prepared answer.
-
-| Variable | Used for |
-|---|---|
-| `PROVIDER_SECRET` | The provider's secret key. `server:account` writes it to `server/.dev.vars`, which git ignores |
-| `QUOTE_SECRET` | Secret behind the quotes. `server:account` writes it too. Whoever has it can open any answer |
-| `WORKER_URL` | Optional. Server that `testnet:worker` checks. Default: `http://localhost:8787` |
-
-## How it works
+<details>
+<summary><b>The protocol, step by step</b></summary>
 
 [PayWord](https://people.csail.mit.edu/rivest/pubs/RS96a.pdf) (Rivest and Shamir, 1996) is a chain of hashes where each value the **buyer** reveals is a payment. QuarkPay reverses it: the **provider** owns the chain, and each value it reveals is a delivery.
 
@@ -233,7 +199,10 @@ sequenceDiagram
 - **Google and other networks are optional:** they need a Privy app ID in `VITE_PRIVY_APP_ID` (`web/.env.local`, which git ignores) when the site is built. Without it the console only offers Stellar wallets. The ID is public, and Privy's app secret is not used anywhere. A wallet from Privy signs without a window of its own, so the button you press in the console is the confirmation.
 - **Vouchers are cumulative.** The newest one replaces the earlier ones, and one claim can cover several blocks.
 
-### Contract
+</details>
+
+<details>
+<summary><b>The contract: functions, vouchers and limits</b></summary>
 
 | Function | Who signs | What it does |
 |---|---|---|
@@ -246,6 +215,128 @@ sequenceDiagram
 A voucher signs 127 bytes: the tag `quarkpay/voucher/v1`, the network id, the contract address as XDR, the channel id (32 bytes) and the block count (`u32`, big endian). It is not valid on another network, contract or channel.
 
 A channel has at most 1,000 blocks and lasts at most 7 days. Claiming all 1,000 blocks at once takes about 9.1 million CPU instructions in the local test environment.
+
+</details>
+
+<details>
+<summary><b>The provider server: requests, rules and variables</b></summary>
+
+A Cloudflare Worker that quotes a price, runs an open model and sells its answer block by block. To check the one that is live, in about a minute:
+
+```sh
+WORKER_URL=https://quarkpay.emanuel-benavides.workers.dev npm run testnet:worker
+```
+
+It buys two real answers, one from each model. In one the buyer pays one block and leaves, and the provider must collect it with nobody calling the server again. In the other the buyer pays every block, checks each key against the one before it, and tries a changed quote, a second channel for the same quote, a voucher from another channel and a block that is not written yet. At the end the provider's balance must have grown by exactly the blocks that were opened.
+
+| Request | Body | Answer |
+|---|---|---|
+| `GET /provider` | | The contract, the provider's address, and the models with their prices |
+| `GET /channels` | | What the network recorded in the last days: channels opened, claims and recoveries, each with its transaction |
+| `POST /quotes` | `model`, `max_blocks`, optional `seconds` | A `quote` and its `anchor`. Open the channel with exactly those terms |
+| `POST /answers/:anchor` | `quote`, `channel`, `messages`, optional `temperature` | One JSON object per line, as the model writes: `{"block":1,"sealed":"..."}`, and at the end `{"end":{"blocks":2}}`. Asking again returns the same blocks |
+| `POST /answers/:anchor/vouchers` | `blocks`, `signature` | The `key` of that block, which also gives the earlier ones |
+
+- **The server reads the channel from the contract before running the model:** token, price, anchor, number of blocks, provider and deadline.
+- **No quote is stored.** The last key is an HMAC of the quote, so a changed quote leads to another anchor.
+- **Each block is locked with AES-GCM.** Its key goes through HKDF first, because a plain SHA-256 of it is the previous key, which the buyer already has.
+- **One claim per answer.** The server collects when every block is paid, or after 30 quiet seconds, or one minute before the deadline. If Stellar does not answer, it tries again every 5 seconds.
+- **Claims go through a queue,** because Stellar numbers the transactions of an account and two sent at once would take the same number.
+- **Questions and unlocked text are not stored.** The locked blocks are deleted at the deadline.
+- **Each visitor has a limit:** 10 questions and 300 requests a minute. Past it the server answers 429, and the page says to wait.
+- **When the free quota of the models runs out, the server stops quoting** (503) until 00:00 UTC, so nobody deposits for an answer that cannot be written. The page says so and never shows a prepared answer.
+
+| Variable | Used for |
+|---|---|
+| `PROVIDER_SECRET` | The provider's secret key. `server:account` writes it to `server/.dev.vars`, which git ignores |
+| `QUOTE_SECRET` | Secret behind the quotes. `server:account` writes it too. Whoever has it can open any answer |
+| `WORKER_URL` | Optional. Server that `testnet:worker` checks. Default: `http://localhost:8787` |
+
+</details>
+
+## Run it
+
+<details>
+<summary><b>Build and test the contract</b></summary>
+
+Needs [Rust](https://rustup.rs) 1.91+ with the `wasm32v1-none` target, and [Stellar CLI](https://developers.stellar.org/docs/tools/cli/install-cli) 30+. No keys, accounts or environment variables to build and test.
+
+```sh
+rustup target add wasm32v1-none
+./scripts/check.sh
+```
+
+It builds the contract, runs the tests on the Rust code and again on the compiled file, and prints that file's hash.
+
+```sh
+./scripts/break-it.py   # needs Python 3; run check.sh first
+```
+
+This one removes or weakens the contract's checks one at a time, in temporary copies, and confirms that a test fails each time. Today it catches 27 of 27.
+
+</details>
+
+<details>
+<summary><b>Check the deployed contract, or deploy your own</b></summary>
+
+`check.sh` prints the hash of your own build. It matches with Rust 1.100.1 and Stellar CLI 30.1.0, both on macOS (arm64) and on Linux (x64), where [every pull request is checked](https://github.com/emanuelbenavile/quarkpay/actions). Other versions can produce a different file from the same code.
+
+To deploy your own copy, run `./scripts/deploy-testnet.sh`. It creates a test account the first time, deploys, and stops if the code on chain is not the file you built.
+
+| Variable | Used for |
+|---|---|
+| `STELLAR` | Optional. Path to another Stellar CLI binary |
+| `IDENTITY` | Optional. Stellar CLI identity that deploys. Default: `quarkpay-deployer` |
+
+</details>
+
+<details>
+<summary><b>Repeat the payments and the cheats on testnet</b></summary>
+
+Needs [Node.js](https://nodejs.org) 22.18+. No keys to set up: it creates its own accounts and buys test USDC.
+
+```sh
+npm install
+npm test                    # key chain, vouchers and locked blocks
+npm run testnet:payments    # about 1.5 minutes
+```
+
+</details>
+
+<details>
+<summary><b>Buy your first answer from a script</b></summary>
+
+Buys one answer from the live server with a new account and prints it. It is the shortest complete buyer, and the one the [docs](https://quarkpay.emanuel-benavides.workers.dev/docs) explain:
+
+```sh
+node scripts/first-answer.ts "What is a payment channel?"
+```
+
+</details>
+
+<details>
+<summary><b>Run the website and the server</b></summary>
+
+You need a free Cloudflare account, because the model runs on [Workers AI](https://developers.cloudflare.com/workers-ai/) even in local development:
+
+```sh
+npm install
+npx wrangler login
+npm run server:account    # once: creates the provider's testnet account
+npm run build             # the website
+npm run server            # leave it running, then open http://localhost:8787
+npm run testnet:worker    # optional, in another terminal: the check above, on your server
+```
+
+To deploy your own copy to Cloudflare Workers, after those steps:
+
+```sh
+npx wrangler deploy -c server/wrangler.jsonc --secrets-file server/.dev.vars
+```
+
+The secrets are uploaded to Cloudflare and never enter the repository. Later deploys do not need `--secrets-file`. The website and the server share one address, so there is nothing else to set up.
+
+</details>
 
 ## What it does not guarantee
 
