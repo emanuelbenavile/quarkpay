@@ -34,9 +34,21 @@ const TEXT = {
     useful: "¿Te sirvió?", yes: "Sí", no: "No", nothing: "No queda nada por devolver",
     system: "Answer in the language of the question, in plain text without Markdown.",
   },
+  pt: {
+    question: "Sua pergunta", ideas: ["Por que o céu é azul?", "Explique uma cadeia de hashes para uma criança de dez anos", "Me dê três nomes para uma cafeteria"],
+    model: "Modelo", perBlock: "por bloco", length: "Resposta mais longa", tokens: (n: number) => `${n} tokens`, temperature: "Temperatura",
+    ask: "Pagar e perguntar", stop: "Parar", again: "Perguntar de novo", most: (usdc: string) => `Você deposita ${usdc} USDC. O que não usar volta para você.`, missing: (usdc: string) => `Este depósito precisa de ${usdc} USDC e sua conta tem menos. Pegue dinheiro de teste primeiro.`,
+    quoting: "Pedindo o preço", opening: "Depositando na Stellar", thinking: "Depósito pronto. A IA está escrevendo", answering: "Cada parte se abre quando é paga",
+    searching: "A IA guardou uma chave. Procurando na Stellar", finished: "Resposta completa", stopped: "Interrompida. O resto não foi pago", failed: "A resposta não terminou. O que não chegou não foi pago", unsent: "Sua pergunta não foi enviada e nada foi pago",
+    answer: "Resposta", receipt: "Recibo", deposit: "Depósito", paid: "Pago", back: "Volta para você", returned: "De volta na sua conta",
+    blocks: (n: number, max: number) => `${n} de ${max} blocos`, see: "Ver na Stellar", collecting: "A IA cobra tudo em uma só transação, em menos de um minuto",
+    collected: "Cobrado em uma só transação", from: (time: string) => `Você pode recuperar em ${time}`, recover: "Recuperar", recovering: "Recuperando",
+    useful: "Foi útil?", yes: "Sim", no: "Não", nothing: "Não resta nada para devolver",
+    system: "Answer in the language of the question, in plain text without Markdown.",
+  },
 };
 
-export const usdc = (units: bigint, lang: Lang) => (lang === "es" ? amount(units).replace(".", ",") : amount(units));
+export const usdc = (units: bigint, lang: Lang) => (lang === "en" ? amount(units) : amount(units).replace(".", ","));
 
 /** Seconds left until `until`, counted while there is something to wait for. */
 export function useCountdown(until: number | undefined): number {

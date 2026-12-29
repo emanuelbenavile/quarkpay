@@ -7,6 +7,7 @@ import type { Wallet } from "./network.ts";
 const TEXT = {
   en: { recover: "Take it back", back: "Back in your account" },
   es: { recover: "Recuperar", back: "De vuelta en tu cuenta" },
+  pt: { recover: "Recuperar", back: "De volta na sua conta" },
 };
 
 /** Only the buyer can take the rest back, and only once the deadline has passed. */
