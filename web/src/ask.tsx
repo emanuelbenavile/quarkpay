@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { buy, recover, type Purchase } from "./buyer.ts";
 import type { Lang } from "./copy.ts";
 import { amount, getJson, links, toChannels, type Channel, type Provider } from "./data.ts";
+import { explain } from "./errors.ts";
 import type { ChannelEvent } from "../../protocol/events.ts";
 import type { Wallet } from "./network.ts";
 import { saveRun } from "./runs.ts";
@@ -52,8 +53,6 @@ export function useCountdown(until: number | undefined): number {
 
 export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
-const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
 /** What the ledger says about this channel. The page asks until it is settled. */
 function useOnChain(channel: string | undefined, settled: (channel: Channel) => boolean): Channel | undefined {
   const [found, setFound] = useState<Channel>();
@@ -94,9 +93,11 @@ interface AskProps {
   balance?: bigint;
   /** Money entered or left the account. */
   onMoved?: () => void;
+  /** The deposit of the question on screen, whose receipt already offers to take the rest back. */
+  onOpen?: (channel: string | undefined) => void;
 }
 
-export function Ask({ wallet, provider, lang, parameters = false, seconds = 180, balance, onMoved }: AskProps) {
+export function Ask({ wallet, provider, lang, parameters = false, seconds = 180, balance, onMoved, onOpen }: AskProps) {
   const t = TEXT[lang];
   const [question, setQuestion] = useState("");
   const [model, setModel] = useState(provider.models[0]!.id);
@@ -110,6 +111,7 @@ export function Ask({ wallet, provider, lang, parameters = false, seconds = 180,
   const missing = balance !== undefined && balance < deposit;
 
   useEffect(() => () => stop.current?.abort(), []);
+  useEffect(() => { onOpen?.(purchase?.channel); }, [purchase?.channel, onOpen]);
   useEffect(() => { if (purchase?.channel) onMoved?.(); }, [purchase?.channel, onMoved]);
 
   const ask = async (event: FormEvent) => {
@@ -200,7 +202,7 @@ function Result({ purchase, wallet, provider, lang, onMoved }: { purchase: Purch
       setBack({ tx: (await recover(wallet, provider.contract, channel!)).tx });
       onMoved?.();
     } catch (error) {
-      setBack({ error: reason(error) });
+      setBack({ error: explain(error, lang) });
     }
   };
   const vote = (value: boolean) => {
@@ -213,7 +215,7 @@ function Result({ purchase, wallet, provider, lang, onMoved }: { purchase: Purch
     <div className="result">
       <section aria-label={t.answer}>
         <p className="progress" role="status" data-busy={!over || undefined}>{state}</p>
-        {purchase.error && <p className="notice">{purchase.error}</p>}
+        {purchase.error !== undefined && <p className="notice" role="alert">{explain(purchase.error, lang)}</p>}
         <div className="answer">
           {blocks.map(({ sealed, text }, index) => (text === undefined
             ? <code key={index} className="locked" aria-hidden="true">{sealed.slice(0, 280)}</code>

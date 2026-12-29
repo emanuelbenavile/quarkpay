@@ -3,9 +3,11 @@ import { Backdrop } from "./backdrop.tsx";
 import { Logotype } from "./brand.tsx";
 import { Legend, StackedBars } from "./chart.tsx";
 import { amount, blocksOf, type Channel, links, modelOf, type Snapshot, short, type State, sum, useSnapshot, when } from "./data.ts";
+import { explain } from "./errors.ts";
 import type { Wallet } from "./network.ts";
 import { Link } from "./router.tsx";
 import { median, useRuns } from "./runs.ts";
+import { TakeBack } from "./takeback.tsx";
 import { chartOf, type Period, PERIODS, salesOf, totalsOf, type View, viewOf } from "./usage.ts";
 import { useWallet } from "./wallet.ts";
 
@@ -55,7 +57,7 @@ export function Console({ path }: { path: string }) {
           </div>
           {current.page === Overview && <Link href="/console/playground" className="button dark">Open playground</Link>}
         </header>
-        {error && <p className="notice" role="alert">The server did not answer ({error}). Trying again in a few seconds.</p>}
+        {error !== undefined && <p className="notice" role="alert">{explain(error, "en")} The console tries again every few seconds.</p>}
         {!session.testnet && <p className="notice" role="alert">Freighter is on another network. Switch it to Testnet to ask or to take money back.</p>}
         {snapshot ? (
           <Suspense fallback={<p className="notice">Opening…</p>}>
@@ -265,27 +267,6 @@ function Meter({ part, whole, text }: { part: number; whole: number; text: strin
 
 const STATES: Record<State, string> = { open: "Open", used: "Used in full", refundable: "Can be recovered", returned: "Returned" };
 
-/** Only the buyer can take the rest back, and only once the deadline has passed. */
-function TakeBack({ channel, contract, wallet }: { channel: Channel; contract: string; wallet: Wallet }) {
-  const [status, setStatus] = useState<{ busy?: boolean; tx?: string; error?: string }>({});
-  const takeBack = async () => {
-    setStatus({ busy: true });
-    try {
-      const { recover } = await import("./buyer.ts");
-      setStatus({ tx: (await recover(wallet, contract, channel.id)).tx });
-    } catch (error) {
-      setStatus({ error: error instanceof Error ? error.message : String(error) });
-    }
-  };
-  if (status.tx) return <a href={links.tx(status.tx)}>Back in your account</a>;
-  return (
-    <>
-      <button type="button" className="quiet" disabled={status.busy} onClick={takeBack}>{status.busy ? "Sign it in Freighter" : "Take it back"}</button>
-      {status.error && <span className="note" role="alert">{status.error}</span>}
-    </>
-  );
-}
-
 function ChannelTable({ channels, snapshot, wallet }: PageProps & { channels: Channel[] }) {
   if (!channels.length) return <p className="nothing">No channels here yet. <Link href="/console/playground">Ask something in the playground</Link> to open one.</p>;
   return (
@@ -298,7 +279,7 @@ function ChannelTable({ channels, snapshot, wallet }: PageProps & { channels: Ch
               <td><a href={links.tx(channel.claims.at(-1)?.tx ?? channel.openTx)} title={channel.id}>{short(channel.id)}</a></td>
               <td>{modelOf(channel, snapshot.provider)?.name ?? "Other provider"}</td>
               <td><span className={`state ${channel.state}`}>{STATES[channel.state]}</span>
-                {channel.state === "refundable" && channel.buyer === wallet.address && <TakeBack channel={channel} contract={snapshot.provider.contract} wallet={wallet} />}
+                {channel.state === "refundable" && channel.buyer === wallet.address && <TakeBack channel={channel.id} contract={snapshot.provider.contract} wallet={wallet} lang="en" busy="Sign it in Freighter" />}
               </td>
               <td><Meter part={blocksOf(channel)} whole={channel.maxBlocks} text={`${blocksOf(channel)} of ${channel.maxBlocks}`} /></td>
               <td className="number">{amount(channel.deposit)}</td>

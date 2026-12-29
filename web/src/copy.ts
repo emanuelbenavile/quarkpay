@@ -103,12 +103,20 @@ export const TEXTS: Record<Lang, Copy> = {
   },
 };
 
+// A browser can refuse to keep anything. The page still has to work.
+function savedLang(): string | null {
+  try { return localStorage.getItem("quarkpay/lang"); } catch { return null; }
+}
+function saveLang(lang: Lang) {
+  try { localStorage.setItem("quarkpay/lang", lang); } catch { /* It lasts until the page is closed. */ }
+}
+
 /** The language in the address, or the last one picked, or the browser's. */
 export function useLang(): [Lang, (lang: Lang) => void] {
   const [lang, setLang] = useState<Lang>(() => {
-    const wanted = new URLSearchParams(location.search).get("lang") ?? localStorage.getItem("quarkpay/lang") ?? navigator.language;
+    const wanted = new URLSearchParams(location.search).get("lang") ?? savedLang() ?? navigator.language;
     return wanted.startsWith("es") ? "es" : "en";
   });
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
-  return [lang, (next) => { localStorage.setItem("quarkpay/lang", next); setLang(next); }];
+  return [lang, (next) => { saveLang(next); setLang(next); }];
 }

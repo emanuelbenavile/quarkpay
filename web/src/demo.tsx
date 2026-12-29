@@ -1,18 +1,23 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { testAccounts, type TestAccounts } from "./account.ts";
 import { Ask, clock, useCountdown, usdc } from "./ask.tsx";
 import { Backdrop } from "./backdrop.tsx";
 import { Logotype } from "./brand.tsx";
 import { CHEATS, runCheat, type Cheat, type Event } from "./cheats.ts";
 import { useLang, type Lang } from "./copy.ts";
-import { getJson, links, short, type Provider } from "./data.ts";
+import { type Channel, getJson, links, type Provider, short, useSnapshot } from "./data.ts";
+import { explain } from "./errors.ts";
 import { Link } from "./router.tsx";
+import { TakeBack } from "./takeback.tsx";
 
 type Words = { name: string; how: string; why: string };
 
 const TEXT = {
   en: {
     title: "Ask something and watch it get paid", intro: "We lend you an account with test money. The payments are real transactions on Stellar testnet.",
+    locked: "Your other deposits",
+    lockedIntro: "What was left over from earlier questions. You take it back when the time runs out, even if you closed the page.",
+    deposit: "See the deposit", unlocks: (time: string) => `Yours again in ${time}`, taking: "Taking it back",
     menu: "Main", console: "Console", home: "Home", creating: "Creating your test account on Stellar. It takes about 20 seconds.", failed: "The test account could not be created", retry: "Try again",
     account: "Your test account", audited: "The contract has not been audited.",
     steal: "Now try to steal", stealIntro: "Here a dishonest AI plays against you. It is another test account of your browser and its answer is a fixed text, but the contract is the same one and every attempt is recorded on Stellar.",
@@ -33,6 +38,9 @@ const TEXT = {
   },
   es: {
     title: "Haz una pregunta y mira cómo se paga", intro: "Te prestamos una cuenta con dinero de prueba. Los pagos son transacciones reales en Stellar testnet.",
+    locked: "Tus otros depósitos",
+    lockedIntro: "Lo que sobró de preguntas anteriores. Lo recuperas cuando se acaba el tiempo, aunque hayas cerrado la página.",
+    deposit: "Ver el depósito", unlocks: (time: string) => `Vuelve a ser tuyo en ${time}`, taking: "Recuperando",
     menu: "Principal", console: "Panel", home: "Inicio", creating: "Creando tu cuenta de prueba en Stellar. Tarda unos 20 segundos.", failed: "No se pudo crear la cuenta de prueba", retry: "Intentar de nuevo",
     account: "Tu cuenta de prueba", audited: "El contrato no está auditado.",
     steal: "Ahora intenta robar", stealIntro: "Aquí juega contra ti una IA tramposa. Es otra cuenta de prueba de tu navegador y su respuesta es un texto fijo, pero el contrato es el mismo y cada intento queda registrado en Stellar.",
@@ -58,15 +66,16 @@ export function Demo() {
   const t = TEXT[lang];
   const other = lang === "es" ? "en" : "es";
   const [ready, setReady] = useState<{ accounts: TestAccounts; provider: Provider }>();
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<unknown>();
   const [attempt, setAttempt] = useState(0);
+  const [current, setCurrent] = useState<string>();
 
   useEffect(() => {
     let left = false;
     setError(undefined);
     Promise.all([testAccounts(), getJson<Provider>("/provider")]).then(
       ([accounts, provider]) => { if (!left) setReady({ accounts, provider }); },
-      (reason: unknown) => { if (!left) setError(reason instanceof Error ? reason.message : String(reason)); },
+      (reason: unknown) => { if (!left) setError(reason); },
     );
     return () => { left = true; };
   }, [attempt]);
@@ -84,18 +93,58 @@ export function Demo() {
         <section className="sheet">
           {ready
             ? <>
-                <Ask wallet={ready.accounts.buyer} provider={ready.provider} lang={lang} />
+                <Ask wallet={ready.accounts.buyer} provider={ready.provider} lang={lang} onOpen={setCurrent} />
                 <p className="note">
                   {t.account}: <a href={links.account(ready.accounts.buyer.address)} target="_blank" rel="noreferrer"><code>{short(ready.accounts.buyer.address)}</code></a>. {t.audited}
                 </p>
               </>
-            : error
-              ? <div role="alert"><p>{t.failed}: {error}</p><button type="button" className="button dark" onClick={() => setAttempt(attempt + 1)}>{t.retry}</button></div>
+            : error !== undefined
+              ? <div role="alert"><p>{t.failed}. {explain(error, lang)}</p><button type="button" className="button dark" onClick={() => setAttempt(attempt + 1)}>{t.retry}</button></div>
               : <p className="progress" role="status" data-busy>{t.creating}</p>}
         </section>
+        {ready && <Deposits {...ready} lang={lang} current={current} />}
         {ready && <Cheats {...ready} lang={lang} />}
       </main>
     </div>
+  );
+}
+
+/** What this account still has locked, so an error or a reload never hides its money. */
+function Deposits({ accounts, provider, lang, current }: {
+  accounts: TestAccounts; provider: Provider; lang: Lang; current: string | undefined;
+}) {
+  const t = TEXT[lang];
+  const { snapshot } = useSnapshot();
+  // A row stays after its money is back, so the visitor can open the transaction.
+  const [taken, setTaken] = useState<string[]>([]);
+  const mine = snapshot?.channels.filter((channel) => (
+    channel.buyer === accounts.buyer.address && channel.id !== current
+    && (taken.includes(channel.id) || channel.state === "open" || channel.state === "refundable")
+  )) ?? [];
+  if (mine.length === 0) return null;
+  return (
+    <section className="sheet">
+      <h2>{t.locked}</h2>
+      <p className="lead">{t.lockedIntro}</p>
+      <ul className="deposits">
+        {mine.map((channel) => (
+          <Deposit key={channel.id} channel={channel} lang={lang}>
+            <TakeBack channel={channel.id} contract={provider.contract} wallet={accounts.buyer} lang={lang} busy={t.taking} onDone={() => setTaken((ids) => [...ids, channel.id])} />
+          </Deposit>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function Deposit({ channel, lang, children }: { channel: Channel; lang: Lang; children: ReactNode }) {
+  const t = TEXT[lang];
+  const wait = useCountdown(channel.deadline);
+  return (
+    <li>
+      <span>{usdc(channel.deposit - channel.paid, lang)} USDC <a href={links.tx(channel.openTx)} target="_blank" rel="noreferrer">{t.deposit}</a></span>
+      {wait > 0 ? <span>{t.unlocks(clock(wait))}</span> : <span>{children}</span>}
+    </li>
   );
 }
 
@@ -104,7 +153,7 @@ function Cheats({ accounts, provider, lang }: { accounts: TestAccounts; provider
   const [cheat, setCheat] = useState<Cheat>("vanish");
   const [events, setEvents] = useState<Event[]>([]);
   const [status, setStatus] = useState<"idle" | "running" | "done" | "failed">("idle");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<unknown>();
 
   const pick = (next: Cheat) => { setCheat(next); setEvents([]); setStatus("idle"); };
   const run = async () => {
@@ -114,7 +163,7 @@ function Cheats({ accounts, provider, lang }: { accounts: TestAccounts; provider
       await runCheat(cheat, accounts, provider, t.text, (event) => setEvents((seen) => [...seen, event]));
       setStatus("done");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      setError(reason);
       setStatus("failed");
     }
   };
@@ -140,7 +189,7 @@ function Cheats({ accounts, provider, lang }: { accounts: TestAccounts; provider
             {events.map((event, index) => <Step key={index} event={event} lang={lang} last={index === events.length - 1} />)}
           </ol>
           {status === "done" && <p className="verdict">{why}</p>}
-          {status === "failed" && <p className="notice" role="alert">{t.broke}: {error}</p>}
+          {status === "failed" && <p className="notice" role="alert">{t.broke}. {explain(error, lang)}</p>}
         </div>
       </div>
     </section>

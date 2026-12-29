@@ -42,7 +42,7 @@ export interface Snapshot {
 
 export async function getJson<T>(path: string): Promise<T> {
   const response = await fetch(path);
-  if (!response.ok) throw new Error(`${path} answered ${response.status}`);
+  if (!response.ok) throw new Error(`The server answered ${response.status}`);
   return response.json() as Promise<T>;
 }
 
@@ -90,9 +90,9 @@ export function toChannels(events: ChannelEvent[], now: number): Channel[] {
 const REFRESH_MS = 15_000;
 
 /** What the network says now, asked again every few seconds while the page is in view. */
-export function useSnapshot(): { snapshot: Snapshot | undefined; error: string | undefined } {
+export function useSnapshot(): { snapshot: Snapshot | undefined; error: unknown } {
   const [snapshot, setSnapshot] = useState<Snapshot>();
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<unknown>();
 
   useEffect(() => {
     let stopped = false;
@@ -106,7 +106,7 @@ export function useSnapshot(): { snapshot: Snapshot | undefined; error: string |
         setSnapshot({ provider, events, channels: toChannels(events, Date.now() / 1_000), asOf: as_of });
         setError(undefined);
       } catch (reason) {
-        if (!stopped) setError(reason instanceof Error ? reason.message : String(reason));
+        if (!stopped) setError(reason);
       }
     };
     void load();
