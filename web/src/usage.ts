@@ -4,8 +4,8 @@ import { type Channel, modelOf, type Provider, type Snapshot, sum } from "./data
 export const PERIODS = { "24h": "24 hours", "7d": "7 days", "30d": "30 days" } as const;
 export type Period = keyof typeof PERIODS;
 
-const COLORS = ["#6D3BEB", "#0E8F83"];
-const OTHER = { name: "Other providers", color: "#A79FB8" };
+const COLORS = ["#8A2BAB", "#0E8F83"];
+const OTHER = { name: "Other providers", color: "#A39CA9" };
 
 export interface View {
   channels: Channel[];

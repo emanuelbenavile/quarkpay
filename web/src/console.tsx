@@ -1,5 +1,6 @@
 import { type ReactNode, useMemo, useState } from "react";
-import { Mark } from "./brand.tsx";
+import { Backdrop } from "./backdrop.tsx";
+import { Logotype } from "./brand.tsx";
 import { Legend, StackedBars } from "./chart.tsx";
 import { amount, blocksOf, type Channel, links, modelOf, type Snapshot, short, type State, sum, useSnapshot, when } from "./data.ts";
 import { Link } from "./router.tsx";
@@ -19,8 +20,9 @@ export function Console({ path }: { path: string }) {
   const current = PAGES[path] ?? PAGES["/console"]!;
   return (
     <div className="console">
+      <Backdrop />
       <aside>
-        <Link href="/" className="brand"><Mark />QuarkPay</Link>
+        <Link href="/" className="brand" aria-label="QuarkPay"><Logotype /></Link>
         <nav aria-label="Console">
           {Object.entries(PAGES).map(([href, { title }]) => (
             <Link key={href} href={href} aria-current={current.title === title ? "page" : undefined}>{title}</Link>
@@ -84,7 +86,7 @@ function BlocksChart({ view }: { view: View }) {
   return (
     <section className="panel">
       <div className="panel-head"><h2>Blocks paid</h2><Legend series={series} /></div>
-      {empty ? <p className="empty">Nobody paid for a block in this period.</p> : (
+      {empty ? <p className="nothing">Nobody paid for a block in this period.</p> : (
         <>
           <StackedBars series={series} bars={bars} unit="Blocks paid" />
           <details>
@@ -185,7 +187,7 @@ function Usage({ snapshot }: { snapshot: Snapshot }) {
               })}
             </tbody>
           </table>
-        ) : <p className="empty">Nobody opened a channel in this period.</p>}
+        ) : <p className="nothing">Nobody opened a channel in this period.</p>}
       </section>
       <section className="panel">
         <div className="panel-head"><h2>What Stellar charged</h2></div>
@@ -218,7 +220,7 @@ function Meter({ part, whole, text }: { part: number; whole: number; text: strin
 const STATES: Record<State, string> = { open: "Open", used: "Used in full", refundable: "Can be recovered", returned: "Returned" };
 
 function ChannelTable({ channels, snapshot }: { channels: Channel[]; snapshot: Snapshot }) {
-  if (!channels.length) return <p className="empty">No channels here yet.</p>;
+  if (!channels.length) return <p className="nothing">No channels here yet.</p>;
   return (
     <div className="scroll">
       <table>
