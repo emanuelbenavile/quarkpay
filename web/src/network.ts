@@ -7,7 +7,7 @@ export const USDC = new Asset("USDC", "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4
 
 const server = new rpc.Server("https://soroban-testnet.stellar.org");
 const FEE = String(Number(BASE_FEE) * 100);
-const SECONDS = 60;
+const SECONDS = 180;
 
 /** Whoever signs: a test account kept by this page, or the visitor's own wallet. */
 export interface Wallet {
@@ -132,14 +132,26 @@ export function insist(wallet: Wallet, operation: xdr.Operation, resources: xdr.
     submit(wallet, draft(await accountOf(wallet.address), [operation], resources), []));
 }
 
+/**
+ * One entry of the ledger, or undefined when it does not exist. The SDK's own
+ * getAccount and getAssetBalance also say "not found" when the network fails.
+ */
+async function entryOf(key: xdr.LedgerKey): Promise<xdr.LedgerEntryData | undefined> {
+  return (await server.getLedgerEntries(key)).entries[0]?.val;
+}
+
 /** Units of USDC, with 7 decimals. Undefined when the account cannot hold it yet. */
 export async function usdcOf(address: string): Promise<bigint | undefined> {
-  const { balanceEntry } = await server.getAssetBalance(address, USDC, PASSPHRASE);
-  return balanceEntry ? BigInt(balanceEntry.amount) : undefined;
+  const entry = await entryOf(xdr.LedgerKey.trustline(new xdr.LedgerKeyTrustLine({
+    accountId: Keypair.fromPublicKey(address).xdrAccountId(),
+    asset: USDC.toTrustLineXdrObject(),
+  })));
+  return entry?.type === "trustline" ? BigInt(entry.value.balance.toString()) : undefined;
 }
 
 export async function exists(address: string): Promise<boolean> {
-  return server.getAccount(address).then(() => true, () => false);
+  const accountId = Keypair.fromPublicKey(address).xdrAccountId();
+  return (await entryOf(xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId })))) !== undefined;
 }
 
 /** Test XLM from the network's own faucet. */

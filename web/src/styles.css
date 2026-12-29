@@ -103,11 +103,22 @@ code { font: 13px/1.5 "Geist Mono", ui-monospace, monospace; }
 .console aside nav a { padding: 9px 12px; border-radius: 12px; color: #d9d3de; text-decoration: none; }
 .console aside nav a:hover { color: var(--lilac); }
 .console aside nav a[aria-current] { color: var(--night); background: var(--lilac); font-weight: 600; }
+.console aside .account { display: flex; justify-content: space-between; gap: 12px; padding: 0 12px 14px; font-size: 14px; }
+.console aside .account a { color: inherit; font: 13px "Geist Mono", ui-monospace, monospace; }
+.console aside .account button { padding: 0; border: 0; background: none; color: var(--lilac); font: inherit; cursor: pointer; }
 .console aside p { padding: 0 12px; font-size: 13.5px; color: #d9d3de; }
 .console aside p a { color: inherit; }
 .console main { padding: 32px clamp(16px, 3vw, 40px) 48px; border-radius: 28px; background: #fff; display: grid; gap: 20px; align-content: start; }
 .console h1 { font-size: 34px; }
+.console main > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
 .console header p { color: var(--muted); }
+.gate { min-height: 100svh; display: grid; place-items: center; padding: 16px; }
+.gate main { max-width: 520px; padding: clamp(24px, 6vw, 48px); border-radius: 28px; background: #fff; display: grid; gap: 18px; justify-items: start; }
+.gate .logotype { display: block; width: 132px; }
+.gate h1 { margin-top: 12px; font-size: 34px; }
+.funds { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+.state + .quiet { margin-left: 10px; }
+td .note { display: block; max-width: 34ch; white-space: normal; }
 .notice, .nothing { color: var(--muted); padding: 24px 0; }
 .filters { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; }
 .choice { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; background: #fff; padding: 3px; }
@@ -180,6 +191,8 @@ summary { cursor: pointer; color: var(--muted); width: fit-content; }
   .console { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 10px; padding: 10px; }
   .console aside { position: static; min-width: 0; height: auto; padding: 18px 8px 8px; }
   .console aside nav { display: flex; overflow-x: auto; margin: 12px 0 0; }
+  .console aside { position: relative; }
+  .console aside .account { position: absolute; top: 18px; right: 8px; }
   .console aside p { display: none; }
   .panel { overflow-x: auto; }
   .figures strong { font-size: 24px; }
