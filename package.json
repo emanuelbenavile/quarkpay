@@ -17,6 +17,7 @@
     "testnet:worker": "node scripts/testnet-worker.ts"
   },
   "dependencies": {
+    "@stellar/freighter-api": "6.0.2",
     "@stellar/stellar-sdk": "^17.5.0"
   },
   "devDependencies": {
