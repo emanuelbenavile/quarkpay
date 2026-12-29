@@ -134,10 +134,11 @@ async function open({ login }: Privy) {
 }
 
 export async function choose(way: Way): Promise<(Connected & { testnet: boolean }) | undefined> {
-  const privy = await until((privy) => privy);
+  let privy = await until((privy) => privy);
   if (privy.authenticated && privy.user) {
     if (wayOf(privy.user) === way) return account();
     await privy.logout();
+    privy = await until((privy) => (privy.authenticated ? undefined : privy));
   }
   return way === "google" ? leave(privy) : open(privy);
 }
