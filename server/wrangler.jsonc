@@ -5,12 +5,21 @@
   "compatibility_date": "2026-12-28",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true, "head_sampling_rate": 1 },
-  "secrets": { "required": ["PROVIDER_SECRET"] },
+  "secrets": { "required": ["PROVIDER_SECRET", "QUOTE_SECRET"] },
   "durable_objects": {
-    "bindings": [{ "name": "CLAIM_QUEUE", "class_name": "ClaimQueue" }]
+    "bindings": [
+      { "name": "ANSWER", "class_name": "Answer" },
+      { "name": "CLAIM_QUEUE", "class_name": "ClaimQueue" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ClaimQueue"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ClaimQueue"] },
+    { "tag": "v2", "new_sqlite_classes": ["Answer"] }
+  ],
+  "ai": { "binding": "AI", "remote": true },
+  "ratelimits": [{ "name": "VISITORS", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }],
   "vars": {
+    "TOKEN": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
     "RPC_URL": "https://soroban-testnet.stellar.org",
     "NETWORK_PASSPHRASE": "Test SDF Network ; September 2015"
   }

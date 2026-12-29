@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { Keypair, Networks, verify } from "@stellar/stellar-sdk";
+import { openBlock, sealBlock } from "./block.ts";
 import { anchorOf, keyOf, newLastKey } from "./keychain.ts";
 import { signVoucher, voucherMessage } from "./voucher.ts";
 
@@ -40,4 +41,26 @@ test("a voucher only verifies for its own channel, blocks and network", () => {
   assert.equal(valid(Networks.TESTNET, channel(8), 2), false);
   assert.equal(valid(Networks.TESTNET, channel(7), 3), false);
   assert.equal(valid(Networks.PUBLIC, channel(7), 2), false);
+});
+
+test("a block only opens with its own key, and only if nothing changed", async () => {
+  const last = newLastKey();
+  const anchor = anchorOf(last, 3);
+  const sealed = await sealBlock(keyOf(last, 3, 2), anchor, 2, "pay per token ✓");
+  assert.equal(await openBlock(keyOf(last, 3, 2), anchor, 2, sealed), "pay per token ✓");
+
+  // What the buyer has before paying: the anchor and the key of block 1.
+  await assert.rejects(openBlock(anchor, anchor, 2, sealed));
+  await assert.rejects(openBlock(keyOf(last, 3, 1), anchor, 2, sealed));
+  await assert.rejects(openBlock(keyOf(last, 3, 2), anchor, 1, sealed));
+  await assert.rejects(openBlock(keyOf(last, 3, 2), channel(7), 2, sealed));
+  await assert.rejects(openBlock(keyOf(last, 3, 2), anchor, 2, sealed.with(20, sealed[20]! ^ 1)));
+});
+
+test("the key of the previous block is not the secret that locks this one", async () => {
+  const last = newLastKey();
+  const anchor = anchorOf(last, 2);
+  const sealed = await sealBlock(keyOf(last, 2, 2), anchor, 2, "secret");
+  const previous = await crypto.subtle.importKey("raw", keyOf(last, 2, 1).slice(), "AES-GCM", false, ["decrypt"]);
+  await assert.rejects(crypto.subtle.decrypt({ name: "AES-GCM", iv: sealed.slice(0, 12) }, previous, sealed.slice(12)));
 });
