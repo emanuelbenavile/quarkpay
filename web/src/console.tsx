@@ -1,14 +1,22 @@
-import { type ReactNode, useMemo, useState } from "react";
+import { lazy, type ReactNode, Suspense, useMemo, useState } from "react";
 import { Backdrop } from "./backdrop.tsx";
 import { Logotype } from "./brand.tsx";
 import { Legend, StackedBars } from "./chart.tsx";
 import { amount, blocksOf, type Channel, links, modelOf, type Snapshot, short, type State, sum, useSnapshot, when } from "./data.ts";
+import type { Wallet } from "./network.ts";
 import { Link } from "./router.tsx";
 import { median, useRuns } from "./runs.ts";
 import { chartOf, type Period, PERIODS, salesOf, totalsOf, type View, viewOf } from "./usage.ts";
+import { useWallet } from "./wallet.ts";
 
-const PAGES: Record<string, { title: string; about: string; page: (props: { snapshot: Snapshot }) => ReactNode }> = {
+// It brings the whole Stellar SDK. The rest of the console only reads.
+const Playground = lazy(() => import("./playground.tsx").then(({ Playground }) => ({ default: Playground })));
+
+interface PageProps { snapshot: Snapshot; wallet: Wallet }
+
+const PAGES: Record<string, { title: string; about: string; page: (props: PageProps) => ReactNode }> = {
   "/console": { title: "Overview", about: "Payments for AI answers, read from Stellar testnet.", page: Overview },
+  "/console/playground": { title: "Playground", about: "Ask with your own wallet. Every block you pay for is a real payment on testnet.", page: (props) => <Playground {...props} /> },
   "/console/usage": { title: "Usage", about: "What was sold, how much of each deposit was used and what the network charged.", page: Usage },
   "/console/models": { title: "Models", about: "What this provider sells, and the parameters it accepts.", page: Models },
   "/console/channels": { title: "Channels", about: "One deposit per answer. Every row can be checked on Stellar.", page: Channels },
@@ -17,7 +25,12 @@ const PAGES: Record<string, { title: string; about: string; page: (props: { snap
 
 export function Console({ path }: { path: string }) {
   const { snapshot, error } = useSnapshot();
+  const { session, wallet, connect, disconnect } = useWallet();
   const current = PAGES[path] ?? PAGES["/console"]!;
+  if (session.status !== "in" || !wallet) {
+    const { busy, error } = session.status === "out" ? session : { busy: true };
+    return <Gate checking={session.status === "checking"} busy={busy} error={error} connect={connect} />;
+  }
   return (
     <div className="console">
       <Backdrop />
@@ -28,15 +41,46 @@ export function Console({ path }: { path: string }) {
             <Link key={href} href={href} aria-current={current.title === title ? "page" : undefined}>{title}</Link>
           ))}
         </nav>
+        <div className="account">
+          <a href={links.account(wallet.address)} title={wallet.address}>{short(wallet.address)}</a>
+          <button type="button" onClick={disconnect}>Sign out</button>
+        </div>
         <p>Stellar testnet<br /><a href={snapshot && links.contract(snapshot.provider.contract)}>See the contract</a></p>
       </aside>
       <main>
         <header>
-          <h1>{current.title}</h1>
-          <p>{current.about}</p>
+          <div>
+            <h1>{current.title}</h1>
+            <p>{current.about}</p>
+          </div>
+          {current.page === Overview && <Link href="/console/playground" className="button dark">Open playground</Link>}
         </header>
         {error && <p className="notice" role="alert">The server did not answer ({error}). Trying again in a few seconds.</p>}
-        {snapshot ? <current.page snapshot={snapshot} /> : !error && <p className="notice">Reading the network…</p>}
+        {!session.testnet && <p className="notice" role="alert">Freighter is on another network. Switch it to Testnet to ask or to take money back.</p>}
+        {snapshot ? (
+          <Suspense fallback={<p className="notice">Opening…</p>}>
+            <current.page key={wallet.address} snapshot={snapshot} wallet={wallet} />
+          </Suspense>
+        ) : !error && <p className="notice">Reading the network…</p>}
+      </main>
+    </div>
+  );
+}
+
+function Gate({ checking, busy = false, error, connect }: { checking: boolean; busy?: boolean; error?: string; connect: () => void }) {
+  return (
+    <div className="gate">
+      <Backdrop />
+      <main>
+        <Link href="/" className="brand" aria-label="QuarkPay"><Logotype /></Link>
+        <h1>Sign in with your wallet</h1>
+        <p>Your deposits, your payments and what comes back to you live in your Stellar account. Connecting shares your address and nothing else.</p>
+        <button type="button" className="button dark" disabled={busy} onClick={connect}>{checking ? "Looking for your wallet" : busy ? "Accept it in Freighter" : "Connect Freighter"}</button>
+        {error && <p role="alert">{error}</p>}
+        <p className="note">
+          No Freighter yet? <a href="https://www.freighter.app/">Install it</a> and choose Testnet, or <Link href="/demo">try the demo</Link>, which
+          pays with borrowed test money and needs no wallet.
+        </p>
       </main>
     </div>
   );
@@ -54,17 +98,18 @@ function Choice<T extends string>({ label, options, value, onChange }: {
   );
 }
 
-function useView(snapshot: Snapshot): [View, ReactNode] {
+/** The view opens on the channels of the wallet, or on everyone's while it has none. */
+function useView({ snapshot, wallet: { address } }: PageProps): [View, ReactNode] {
   const [period, setPeriod] = useState<Period>("7d");
-  const [whose, setWhose] = useState<"all" | "mine">("all");
-  const runs = useRuns();
-  const view = useMemo(
-    () => viewOf(snapshot, period, whose === "mine" ? new Set(runs.map(({ channel }) => channel)) : undefined),
-    [snapshot, period, whose, runs],
+  const [chosen, setChosen] = useState<"all" | "mine">();
+  const mine = useMemo(
+    () => new Set(snapshot.channels.filter(({ buyer }) => buyer === address).map(({ id }) => id)), [snapshot, address],
   );
+  const whose = chosen ?? (mine.size ? "mine" : "all");
+  const view = useMemo(() => viewOf(snapshot, period, whose === "mine" ? mine : undefined), [snapshot, period, whose, mine]);
   return [view, (
     <div className="filters">
-      <Choice label="Channels" options={{ all: "Everyone", mine: "This browser" }} value={whose} onChange={setWhose} />
+      <Choice label="Channels" options={{ mine: "Yours", all: "Everyone" }} value={whose} onChange={setChosen} />
       <Choice label="Period" options={PERIODS} value={period} onChange={setPeriod} />
     </div>
   )];
@@ -106,8 +151,8 @@ function BlocksChart({ view }: { view: View }) {
   );
 }
 
-function Overview({ snapshot }: { snapshot: Snapshot }) {
-  const [view, filters] = useView(snapshot);
+function Overview({ snapshot, wallet }: PageProps) {
+  const [view, filters] = useView({ snapshot, wallet });
   const { paid, returned, waiting, blocks, sales, fees } = totalsOf(view);
   const size = view.provider.tokens_per_block;
   return (
@@ -125,7 +170,7 @@ function Overview({ snapshot }: { snapshot: Snapshot }) {
       </div>
       <section className="panel">
         <div className="panel-head"><h2>Latest channels</h2><Link href="/console/channels">See all channels</Link></div>
-        <ChannelTable channels={view.channels.slice(0, 6)} snapshot={snapshot} />
+        <ChannelTable channels={view.channels.slice(0, 6)} snapshot={snapshot} wallet={wallet} />
       </section>
     </>
   );
@@ -155,8 +200,9 @@ function Measured() {
 
 const FEE_ROWS = { opened: "Open a channel", key_revealed: "Collect with a key", recovered: "Recover the rest" } as const;
 
-function Usage({ snapshot }: { snapshot: Snapshot }) {
-  const [view, filters] = useView(snapshot);
+function Usage(props: PageProps) {
+  const { snapshot } = props;
+  const [view, filters] = useView(props);
   const opened = view.channels.filter(({ openedAt }) => openedAt >= view.from);
   const groups = [...view.provider.models.map(({ id, name }) => ({ id, name })), { id: undefined, name: "Other providers" }]
     .map(({ id, name }) => ({ name, channels: opened.filter((channel) => modelOf(channel, view.provider)?.id === id) }))
@@ -219,8 +265,29 @@ function Meter({ part, whole, text }: { part: number; whole: number; text: strin
 
 const STATES: Record<State, string> = { open: "Open", used: "Used in full", refundable: "Can be recovered", returned: "Returned" };
 
-function ChannelTable({ channels, snapshot }: { channels: Channel[]; snapshot: Snapshot }) {
-  if (!channels.length) return <p className="nothing">No channels here yet.</p>;
+/** Only the buyer can take the rest back, and only once the deadline has passed. */
+function TakeBack({ channel, contract, wallet }: { channel: Channel; contract: string; wallet: Wallet }) {
+  const [status, setStatus] = useState<{ busy?: boolean; tx?: string; error?: string }>({});
+  const takeBack = async () => {
+    setStatus({ busy: true });
+    try {
+      const { recover } = await import("./buyer.ts");
+      setStatus({ tx: (await recover(wallet, contract, channel.id)).tx });
+    } catch (error) {
+      setStatus({ error: error instanceof Error ? error.message : String(error) });
+    }
+  };
+  if (status.tx) return <a href={links.tx(status.tx)}>Back in your account</a>;
+  return (
+    <>
+      <button type="button" className="quiet" disabled={status.busy} onClick={takeBack}>{status.busy ? "Sign it in Freighter" : "Take it back"}</button>
+      {status.error && <span className="note" role="alert">{status.error}</span>}
+    </>
+  );
+}
+
+function ChannelTable({ channels, snapshot, wallet }: PageProps & { channels: Channel[] }) {
+  if (!channels.length) return <p className="nothing">No channels here yet. <Link href="/console/playground">Ask something in the playground</Link> to open one.</p>;
   return (
     <div className="scroll">
       <table>
@@ -230,7 +297,9 @@ function ChannelTable({ channels, snapshot }: { channels: Channel[]; snapshot: S
             <tr key={channel.id}>
               <td><a href={links.tx(channel.claims.at(-1)?.tx ?? channel.openTx)} title={channel.id}>{short(channel.id)}</a></td>
               <td>{modelOf(channel, snapshot.provider)?.name ?? "Other provider"}</td>
-              <td><span className={`state ${channel.state}`}>{STATES[channel.state]}</span></td>
+              <td><span className={`state ${channel.state}`}>{STATES[channel.state]}</span>
+                {channel.state === "refundable" && channel.buyer === wallet.address && <TakeBack channel={channel} contract={snapshot.provider.contract} wallet={wallet} />}
+              </td>
               <td><Meter part={blocksOf(channel)} whole={channel.maxBlocks} text={`${blocksOf(channel)} of ${channel.maxBlocks}`} /></td>
               <td className="number">{amount(channel.deposit)}</td>
               <td className="number">{amount(channel.paid)}</td>
@@ -245,17 +314,19 @@ function ChannelTable({ channels, snapshot }: { channels: Channel[]; snapshot: S
 
 const PAGE = 25;
 
-function Channels({ snapshot }: { snapshot: Snapshot }) {
+function Channels({ snapshot, wallet }: PageProps) {
+  const [whose, setWhose] = useState<"all" | "mine">("all");
   const [state, setState] = useState<State | "all">("all");
   const [count, setCount] = useState(PAGE);
-  const channels = snapshot.channels.filter((channel) => state === "all" || channel.state === state);
+  const channels = snapshot.channels.filter((channel) => (state === "all" || channel.state === state) && (whose === "all" || channel.buyer === wallet.address));
   return (
     <>
       <div className="filters">
+        <Choice label="Channels" options={{ mine: "Yours", all: "Everyone" }} value={whose} onChange={(next) => { setWhose(next); setCount(PAGE); }} />
         <Choice label="State" options={{ all: "All", ...STATES }} value={state} onChange={(next) => { setState(next); setCount(PAGE); }} />
       </div>
       <section className="panel">
-        <ChannelTable channels={channels.slice(0, count)} snapshot={snapshot} />
+        <ChannelTable channels={channels.slice(0, count)} snapshot={snapshot} wallet={wallet} />
         {channels.length > count && <button type="button" className="quiet" onClick={() => setCount(count + PAGE)}>Show {Math.min(PAGE, channels.length - count)} more</button>}
       </section>
     </>
