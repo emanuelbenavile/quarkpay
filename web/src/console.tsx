@@ -83,6 +83,26 @@ const GoogleMark = () => (
   </svg>
 );
 
+const EthereumMark = () => (
+  <svg viewBox="0 0 256 417" width="13" height="20" aria-hidden="true">
+    <path fill="#343434" d="M127.9 0v287.9l127.9-75.6z" />
+    <path fill="#8c8c8c" d="M127.9 0L0 212.3l127.9 75.6z" />
+    <path fill="#3c3c3b" d="M127.9 312.2v104.7L256 236.6z" />
+    <path fill="#8c8c8c" d="M127.9 416.9V312.2L0 236.6z" />
+    <path fill="#141414" d="M127.9 287.9l127.9-75.6-127.9-58.1z" />
+    <path fill="#393939" d="M0 212.3l127.9 75.6V154.2z" />
+  </svg>
+);
+
+const SolanaMark = () => (
+  <svg viewBox="0 0 398 312" width="20" height="16" aria-hidden="true">
+    <linearGradient id="solana" gradientUnits="userSpaceOnUse" x1="361" y1="-37" x2="141" y2="384">
+      <stop offset="0" stopColor="#00ffa3" /><stop offset="1" stopColor="#dc1fff" />
+    </linearGradient>
+    <path fill="url(#solana)" d="M64.6 237.9c2.4-2.4 5.7-3.8 9.2-3.8h317.4c5.8 0 8.7 7 4.6 11.1l-62.7 62.7c-2.4 2.4-5.7 3.8-9.2 3.8H6.5c-5.8 0-8.7-7-4.6-11.1zM64.6 3.8C67.1 1.4 70.4 0 73.8 0h317.4c5.8 0 8.7 7 4.6 11.1l-62.7 62.7c-2.4 2.4-5.7 3.8-9.2 3.8H6.5c-5.8 0-8.7-7-4.6-11.1zM333.1 120.1c-2.4-2.4-5.7-3.8-9.2-3.8H6.5c-5.8 0-8.7 7-4.6 11.1l62.7 62.7c2.4 2.4 5.7 3.8 9.2 3.8h317.4c5.8 0 8.7-7 4.6-11.1z" />
+  </svg>
+);
+
 function Gate({ busy, error, connect }: { busy?: Way; error?: string; connect: (way: Way) => void }) {
   return (
     <div className="gate">
@@ -102,13 +122,13 @@ function Gate({ busy, error, connect }: { busy?: Way; error?: string; connect: (
               <p className="or">or</p>
             </>
           )}
-          <button type="button" className={PRIVY ? "button second" : "button dark"} disabled={busy !== undefined} onClick={() => connect("wallet")}>
-            {busy === "wallet" ? "Choose your wallet" : PRIVY ? "Connect a Stellar wallet" : "Connect wallet"}
+          <button type="button" className="button stellar" disabled={busy !== undefined} onClick={() => connect("wallet")}>
+            <img src="/stellar-white.png" alt="" />{busy === "wallet" ? "Choose your wallet" : PRIVY ? "Connect a Stellar wallet" : "Connect wallet"}
           </button>
           {PRIVY && (
             <>
-              <button type="button" className="button second" disabled={busy !== undefined} onClick={() => connect("other")}>
-                {busy === "other" ? "Choose your wallet" : "Use a wallet from another network"}
+              <button type="button" className="button second short" disabled={busy !== undefined} onClick={() => connect("other")}>
+                <EthereumMark /><SolanaMark />{busy === "other" ? "Choose your wallet" : "Ethereum or Solana"}
               </button>
               <p className="note">MetaMask, Phantom and more. You sign a message and get a Stellar wallet. Your money there stays there.</p>
             </>

@@ -205,6 +205,11 @@ code { font: 13px/1.5 "Geist Mono", ui-monospace, monospace; }
 .ways .button { width: 100%; gap: 10px; }
 .ways .dark ~ .second { border: 1px solid var(--line); background: #fff; color: #000; }
 .ways .dark ~ .second:hover { background: var(--lilac); }
+.ways .short { width: auto; justify-self: center; }
+.ways .stellar { border: 0; background: var(--plum); color: #fff; }
+.ways .stellar:hover { background: color-mix(in srgb, var(--plum) 82%, #fff); }
+/* Only the symbol: the wordmark starts after the first 24 of its 80 pixels. */
+.ways .stellar img { width: 24px; height: 20px; object-fit: cover; object-position: left; }
 .or { display: flex; align-items: center; gap: 12px; color: var(--muted); }
 .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .funds { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
