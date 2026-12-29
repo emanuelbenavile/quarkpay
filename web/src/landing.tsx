@@ -1,80 +1,149 @@
-import { useEffect, useRef } from "react";
-import { Mark } from "./brand.tsx";
-import { amount, links, useSnapshot, when } from "./data.ts";
+import type { ReactNode } from "react";
+import { Backdrop } from "./backdrop.tsx";
+import { Logotype, Mark } from "./brand.tsx";
+import { type Lang, TEXTS, useLang } from "./copy.ts";
+import { amount, links, short, useSnapshot } from "./data.ts";
 import { Link } from "./router.tsx";
-import { drawTexture, type Tones } from "./texture.ts";
 
-const TONES: Record<"violet" | "white", Tones> = {
-  violet: { ground: [0.133, 0.055, 0.314], low: [0.30, 0.17, 0.62], high: [0.96, 0.94, 1] },
-  white: { ground: [1, 1, 1], low: [0.90, 0.87, 0.98], high: [0.43, 0.23, 0.92] },
-};
+/** Seven blocks of an answer. The filled ones are paid, the raised ones go back to the buyer. */
+function Blocks({ paid, back = 0 }: { paid: number; back?: number }) {
+  return (
+    <svg viewBox="0 0 300 200" aria-hidden="true">
+      {Array.from({ length: 7 }, (_, i) => (
+        <rect key={i} className={i < paid ? "full" : "empty"} x={31 + i * 35} y={i >= 7 - back ? 22 : 45} width="28" height="110" rx="14" />
+      ))}
+      {back > 0 && <path className="floor" d={`M${31 + (7 - back) * 35} 155H269`} />}
+    </svg>
+  );
+}
 
-const STEPS = [
-  ["Your app locks a deposit", "It opens a channel on Stellar with a price per block and a deadline. The provider cannot take the deposit without answering."],
-  ["The answer arrives locked", "Each block of up to 100 tokens is encrypted. Your app checks it before paying, and signs a voucher for that block only."],
-  ["The key is what gets paid", "The provider hands over the key and the block opens. To collect the money, it has to publish that same key on Stellar."],
-];
+function Unanswered() {
+  return (
+    <svg className="unanswered" viewBox="0 0 300 200" aria-hidden="true">
+      {[0, 1, 2].map((i) => (
+        <g key={i} transform={`translate(0 ${20 + i * 58})`}>
+          <circle className="full" cx="42" cy="22" r="20" />
+          <rect className="empty" x="84" y="4" width="186" height="36" rx="18" />
+        </g>
+      ))}
+    </svg>
+  );
+}
 
-const CHEATS = [
-  ["The AI goes silent", "You recover the rest of the deposit after the deadline."],
-  ["The AI keeps the key", "It cannot collect without publishing it, and then you read it on Stellar."],
-  ["The AI sends a false key", "The contract checks it against the lock and does not pay."],
-  ["The AI tries to collect twice", "The contract counts the blocks it already paid."],
-];
+const DRAWINGS = [<Blocks paid={0} />, <Blocks paid={3} />, <Blocks paid={4} back={3} />];
 
-export function Landing() {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const tone = new URLSearchParams(location.search).get("hero") === "white" ? "white" : "violet";
-  useEffect(() => drawTexture(canvas.current!, TONES[tone]), [tone]);
+function Panel({ id, children, className = "" }: { id?: string; children: ReactNode; className?: string }) {
+  return <section id={id} className={`sheet ${className}`}>{children}</section>;
+}
+
+/** `stellar` picks where the network is explained: in its own section, or inside every step. */
+export function Landing({ stellar }: { stellar: "section" | "steps" }) {
+  const [lang, setLang] = useLang();
+  const t = TEXTS[lang];
+  const actions = (
+    <p className="actions">
+      <Link href="/console" className="button">{t.panel}</Link>
+      <Link href="/demo" className="button second">{t.demo}</Link>
+    </p>
+  );
 
   return (
     <div className="landing">
-      <header className={`hero ${tone}`}>
-        <canvas ref={canvas} aria-hidden="true" />
-        <nav className="hero-nav">
-          <Link href="/" className="brand"><Mark />QuarkPay</Link>
-          <a href={links.code}>Source code</a>
+      <Backdrop />
+      <header className="bar">
+        <a href="#top" aria-label="QuarkPay"><Logotype /></a>
+        <nav aria-label={t.menu}>
+          <a href="#how">{t.how}</a>
+          {stellar === "section" && <a href="#stellar">Stellar</a>}
+          <a href={links.code}>{t.code}</a>
         </nav>
-        <div className="hero-words">
-          <h1>Pay AI per token.<br />No answer, you get your money back.</h1>
-          <p>Every block of the answer arrives locked. Stellar pays the provider only for the keys that open them.</p>
-          <Link href="/console" className="button">Open the console</Link>
-        </div>
-        <LastPayment />
+        <button type="button" lang={lang === "es" ? "en" : "es"} onClick={() => setLang(lang === "es" ? "en" : "es")}>
+          {lang === "es" ? "English" : "Español"}
+        </button>
       </header>
 
       <main>
-        <section>
-          <h2>How one answer gets paid</h2>
-          <ol className="steps">
-            {STEPS.map(([title, text]) => <li key={title}><h3>{title}</h3><p>{text}</p></li>)}
-          </ol>
-        </section>
-        <section>
-          <h2>What happens when somebody cheats</h2>
-          <dl className="cheats">
-            {CHEATS.map(([cheat, result]) => <div key={cheat}><dt>{cheat}</dt><dd>{result}</dd></div>)}
-          </dl>
-        </section>
-      </main>
+        <div className="hero" id="top">
+          <Logotype />
+          <div data-calm>
+            <h1>{t.promise}</h1>
+            {stellar === "section" && <p>{t.heroStellar}</p>}
+          </div>
+          {actions}
+        </div>
 
-      <footer>
-        <p>QuarkPay runs on Stellar testnet, with test money. The contract has not been audited.</p>
-        <a href={links.code}>Source code</a>
-      </footer>
+        <Panel className="pair">
+          <div>
+            <h2>{t.problem.title}</h2>
+            {t.problem.text.map((text) => <p key={text}>{text}</p>)}
+          </div>
+          <Unanswered />
+        </Panel>
+
+        <Panel id="how">
+          <h2>{t.how}</h2>
+          <ol className="steps">
+            {t.steps.map(({ title, text, stellar: role }, i) => (
+              <li key={title}>
+                {DRAWINGS[i]}
+                <h3>{title}</h3>
+                <p>{text}</p>
+                {stellar === "steps" && <p className="role"><b>{t.onStellar}</b> {role}</p>}
+              </li>
+            ))}
+          </ol>
+        </Panel>
+
+        {t.benefits.map(({ title, line, proof }) => (
+          <Panel key={title} className="pair benefit">
+            <h2>{title}</h2>
+            <div><p className="line">{line}</p><p>{proof}</p></div>
+          </Panel>
+        ))}
+
+        <Panel>
+          <h2>{t.who.title}</h2>
+          <dl className="who">
+            {t.who.cases.map(([name, text]) => <div key={name}><dt>{name}</dt><dd>{text}</dd></div>)}
+          </dl>
+        </Panel>
+
+        {stellar === "section" && <Panel id="stellar"><OnStellar lang={lang} /></Panel>}
+
+        <div className="closing">
+          <Mark />
+          <h2 data-calm>{t.closing}</h2>
+          {actions}
+          <p className="fine">{t.fine}</p>
+        </div>
+      </main>
     </div>
   );
 }
 
-/** Proof that this works, taken from the network. Nothing is shown until there is one. */
-function LastPayment() {
+function OnStellar({ lang }: { lang: Lang }) {
   const { snapshot } = useSnapshot();
+  const t = TEXTS[lang].stellar;
   const last = snapshot?.events.find(({ type }) => type === "key_revealed");
-  if (!last) return <p className="last-payment" />;
+  const date = new Intl.DateTimeFormat(lang, { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
   return (
-    <p className="last-payment">
-      Last payment on testnet: {amount(BigInt(last.data["paid"] ?? 0))} USDC, {when(last.at)}.{" "}
-      <a href={links.tx(last.tx)}>See the transaction</a>
-    </p>
+    <>
+      <h2>{t.title}</h2>
+      <p className="lead">{t.text}</p>
+      {/* The rows keep their place while the network is read. */}
+      <dl className="facts">
+        <div>
+          <dt>{t.contract}</dt>
+          <dd>{snapshot ? <a href={links.contract(snapshot.provider.contract)}><code>{short(snapshot.provider.contract)}</code></a> : "…"}</dd>
+        </div>
+        <div>
+          <dt>{t.last}</dt>
+          <dd>
+            {last ? <><a href={links.tx(last.tx)}>{amount(BigInt(last.data["paid"] ?? 0))} USDC</a><span>{date.format(last.at * 1_000)}</span></> : "…"}
+          </dd>
+        </div>
+        <div><dt>{t.network}</dt><dd>{t.testnet}</dd></div>
+      </dl>
+    </>
   );
 }
