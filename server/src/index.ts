@@ -1,50 +1,92 @@
-import type { Claim } from "../../protocol/channel.ts";
-import { contractId, providerAddress, readChannel, Rejected } from "./stellar.ts";
+import { fromHex, toHex } from "../../protocol/hex.ts";
+import type { Order } from "./answer.ts";
+import { MAX_BLOCKS, type Message, models, TOKENS_PER_BLOCK } from "./models.ts";
+import { anchorOfQuote, isBetween, newQuote, parseQuote } from "./quote.ts";
+import { contractId, providerAddress } from "./stellar.ts";
 
+export { Answer } from "./answer.ts";
 export { ClaimQueue } from "./claim-queue.ts";
+
+const MAX_BODY = 20_000;
+const MAX_QUESTION = 8_000;
 
 export default {
   async fetch(request, env): Promise<Response> {
     const { pathname } = new URL(request.url);
     try {
       if (request.method === "GET" && pathname === "/provider") {
-        return json({ contract: contractId, provider: providerAddress(env) });
+        return json({
+          contract: contractId,
+          provider: providerAddress(env),
+          token: env.TOKEN,
+          tokens_per_block: TOKENS_PER_BLOCK,
+          max_blocks: MAX_BLOCKS,
+          models: models.map(({ id, name, price_per_block }) => ({ id, name, price_per_block })),
+        });
+      }
+      if (request.method !== "POST") return json({ error: "not found" }, 404);
+
+      if (pathname === "/quotes") {
+        const body = await readJson(request);
+        const quote = newQuote(body?.["model"], body?.["max_blocks"], body?.["seconds"]);
+        if (!quote) return json({ error: `expected a model, 1 to ${MAX_BLOCKS} max_blocks and 120 to 3600 seconds` }, 400);
+        return json({ quote, anchor: await anchorOfQuote(env, quote) }, 201);
       }
 
-      const id = /^\/channels\/([0-9a-f]{64})$/.exec(pathname)?.[1];
-      if (request.method === "GET" && id) return json(await readChannel(env, fromHex(id)));
+      const [, anchor, vouchers] = /^\/answers\/([0-9a-f]{64})(\/vouchers)?$/.exec(pathname) ?? [];
+      if (!anchor) return json({ error: "not found" }, 404);
+      const answer = env.ANSWER.getByName(anchor);
 
-      if (request.method === "POST" && pathname === "/claims") {
-        const claim = parseClaim(await request.text());
-        if (!claim) return json({ error: "expected id, blocks, signature and key" }, 400);
-        const outcome = await env.CLAIM_QUEUE.getByName("provider").claim(claim);
-        return "hash" in outcome ? json({ contract: contractId, hash: outcome.hash }, 202) : json(outcome, 422);
+      if (vouchers) {
+        const body = await readJson(request);
+        const signature = fromHex(body?.["signature"], 64);
+        const blocks = body?.["blocks"];
+        if (!signature || !isBetween(blocks, 1, MAX_BLOCKS)) return json({ error: "expected blocks and signature" }, 400);
+        const outcome = await answer.pay(blocks, signature);
+        return "key" in outcome ? json(outcome) : json({ error: outcome.error }, outcome.status);
       }
-      return json({ error: "not found" }, 404);
+
+      const { success } = await env.VISITORS.limit({ key: request.headers.get("cf-connecting-ip") ?? "local" });
+      if (!success) return json({ error: "too many questions, wait a minute" }, 429);
+      const order = parseOrder(await readJson(request));
+      if (!order) return json({ error: "expected quote, channel and messages" }, 400);
+      if (toHex(await anchorOfQuote(env, order.quote)) !== anchor) return json({ error: "the quote was changed" }, 422);
+      const refusal = await answer.start(order);
+      if (refusal) return json({ error: refusal.error }, refusal.status);
+      return new Response(await answer.read(), { headers: { "content-type": "application/x-ndjson" } });
     } catch (error) {
-      if (error instanceof Rejected) return json({ error: error.message, code: error.code }, 422);
       console.error(JSON.stringify({ path: pathname, error: String(error) }));
       return json({ error: "Stellar did not answer. Try again." }, 502);
     }
   },
 } satisfies ExportedHandler<Env>;
 
-function parseClaim(body: string): Claim | undefined {
-  if (body.length > 1_000) return undefined;
+async function readJson(request: Request): Promise<Record<string, unknown> | undefined> {
+  if (Number(request.headers.get("content-length") ?? Infinity) > MAX_BODY) return undefined;
   try {
-    const { id, blocks, signature, key } = JSON.parse(body) as Record<string, unknown>;
-    if (typeof id !== "string" || !/^[0-9a-f]{64}$/.test(id)) return undefined;
-    if (typeof blocks !== "number" || !Number.isInteger(blocks) || blocks < 1 || blocks > 1_000) return undefined;
-    if (typeof signature !== "string" || !/^[0-9a-f]{128}$/.test(signature)) return undefined;
-    if (typeof key !== "string" || !/^[0-9a-f]{64}$/.test(key)) return undefined;
-    return { id: fromHex(id), blocks, signature: fromHex(signature), key: fromHex(key) };
+    const value: unknown = await request.json();
+    return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : undefined;
   } catch {
     return undefined;
   }
 }
 
-const fromHex = (text: string) => Uint8Array.from(text.match(/../g) ?? [], (pair) => parseInt(pair, 16));
-const toHex = (value: Uint8Array) => Array.from(value, (byte) => byte.toString(16).padStart(2, "0")).join("");
+function parseOrder(body: Record<string, unknown> | undefined): Order | undefined {
+  const quote = parseQuote(body?.["quote"]);
+  const channel = fromHex(body?.["channel"], 32);
+  const messages = body?.["messages"];
+  const temperature = body?.["temperature"] ?? 0.6;
+  if (!quote || !channel || !Array.isArray(messages) || messages.length === 0 || !messages.every(isMessage)) return undefined;
+  if (messages.reduce((size, { content }) => size + content.length, 0) > MAX_QUESTION) return undefined;
+  if (typeof temperature !== "number" || temperature < 0 || temperature > 2) return undefined;
+  return { quote, channel, messages: messages.map(({ role, content }) => ({ role, content })), temperature };
+}
+
+function isMessage(value: unknown): value is Message {
+  if (typeof value !== "object" || value === null) return false;
+  const { role, content } = value as Record<string, unknown>;
+  return (role === "system" || role === "user" || role === "assistant") && typeof content === "string" && content !== "";
+}
 
 function json(value: unknown, status = 200): Response {
   const body = JSON.stringify(value, (_, item: unknown) => {

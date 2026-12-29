@@ -33,8 +33,8 @@ export async function readChannel(env: Env, id: Uint8Array): Promise<Channel> {
 }
 
 /**
- * Claims with the provider's account and returns the hash without waiting for
- * the ledger. A claim that the contract would reject is never sent.
+ * Claims with the provider's account and returns the hash once the payment is in a
+ * ledger. A claim that the contract would reject is never sent.
  */
 export async function sendClaim(env: Env, claim: Claim): Promise<string> {
   const server = new rpc.Server(env.RPC_URL);
@@ -48,12 +48,9 @@ export async function sendClaim(env: Env, claim: Claim): Promise<string> {
   ready.sign(provider);
   const sent = await server.sendTransaction(ready);
   if (sent.status !== "PENDING") throw new Error(`the network did not take the claim: ${sent.status}`);
+  const { status } = await server.pollTransaction(sent.hash, { attempts: 60, sleepStrategy: () => 1_000 });
+  if (status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Error(`the claim ${sent.hash} ended as ${status}`);
   return sent.hash;
-}
-
-/** Waits until a transaction is in a ledger, or until it is too late for it to get in. */
-export async function waitForLedger(env: Env, hash: string): Promise<void> {
-  await new rpc.Server(env.RPC_URL).pollTransaction(hash, { attempts: 60, sleepStrategy: () => 1_000 });
 }
 
 const options = (networkPassphrase: string) => ({ fee: String(Number(BASE_FEE) * 100), networkPassphrase });
