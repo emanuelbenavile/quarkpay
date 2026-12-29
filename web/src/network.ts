@@ -1,0 +1,170 @@
+import {
+  Account, Asset, BASE_FEE, Keypair, Networks, Operation, rpc, scValToNative, TransactionBuilder, xdr,
+} from "@stellar/stellar-sdk";
+
+export const PASSPHRASE = Networks.TESTNET;
+export const USDC = new Asset("USDC", "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5");
+
+const server = new rpc.Server("https://soroban-testnet.stellar.org");
+const FEE = String(Number(BASE_FEE) * 100);
+const SECONDS = 60;
+
+/** Whoever signs: a test account kept by this page, or the visitor's own wallet. */
+export interface Wallet {
+  address: string;
+  /** Takes and returns a transaction in base64. */
+  sign(transaction: string): Promise<string>;
+}
+
+export interface Sent { tx: string; value: unknown }
+
+/** `code` is the number of the contract's error, or "signature" when the voucher is not valid. */
+export class Rejected extends Error {
+  code: number | "signature" | undefined;
+  tx: string | undefined;
+  constructor(message: string, code?: number | "signature", tx?: string) {
+    super(message);
+    this.code = code;
+    this.tx = tx;
+  }
+}
+
+export const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+export function walletOf(keypair: Keypair): Wallet {
+  return {
+    address: keypair.publicKey(),
+    sign: async (text) => {
+      const transaction = TransactionBuilder.fromXDR(text, PASSPHRASE);
+      transaction.sign(keypair);
+      return transaction.toXDR();
+    },
+  };
+}
+
+function rejection(error: string): Rejected {
+  const code = /Error\(Contract, #(\d+)\)/.exec(error)?.[1];
+  if (code) return new Rejected(`Contract error #${code}`, Number(code));
+  if (error.includes("Error(Crypto")) return new Rejected("The voucher is not signed for this channel", "signature");
+  return new Rejected(error.split("\n")[0] ?? error);
+}
+
+const draft = (account: Account, operations: xdr.Operation[], data?: xdr.SorobanTransactionData) => {
+  const builder = new TransactionBuilder(account, { fee: FEE, networkPassphrase: PASSPHRASE });
+  operations.forEach((operation) => builder.addOperation(operation));
+  if (data) builder.setSorobanData(data);
+  return builder.setTimeout(SECONDS).build();
+};
+
+async function simulate(address: string, operation: xdr.Operation) {
+  const result = await server.simulateTransaction(draft(new Account(address, "0"), [operation]));
+  if (rpc.Api.isSimulationError(result)) throw rejection(result.error);
+  return result;
+}
+
+/** What `operation` would return right now. Nothing is sent. */
+export async function read(address: string, operation: xdr.Operation): Promise<unknown> {
+  const value = (await simulate(address, operation)).result?.retval;
+  return value && scValToNative(value);
+}
+
+// One transaction at a time per account: each one uses the next sequence number.
+const queues = new Map<string, Promise<unknown>>();
+const sequences = new Map<string, bigint>();
+
+function inOrder<T>(address: string, work: () => Promise<T>): Promise<T> {
+  const turn = (queues.get(address) ?? Promise.resolve()).then(work, work);
+  queues.set(address, turn.catch(() => undefined));
+  return turn;
+}
+
+/** The nodes behind the public RPC can be a ledger behind, so the last sequence we used also counts. */
+async function accountOf(address: string): Promise<Account> {
+  const seen = BigInt((await server.getAccount(address)).sequenceNumber());
+  const used = sequences.get(address) ?? 0n;
+  return new Account(address, String(seen > used ? seen : used));
+}
+
+async function submit(
+  wallet: Wallet, transaction: ReturnType<typeof draft>, cosigners: Keypair[], onHash?: (tx: string) => void,
+): Promise<Sent> {
+  if (cosigners.length) transaction.sign(...cosigners);
+  const signed = TransactionBuilder.fromXDR(await wallet.sign(transaction.toXDR()), PASSPHRASE);
+  let sent = await server.sendTransaction(signed);
+  for (let tries = 0; sent.status === "TRY_AGAIN_LATER" && tries < 5; tries++) {
+    await pause(2_000);
+    sent = await server.sendTransaction(signed);
+  }
+  if (sent.status !== "PENDING" && sent.status !== "DUPLICATE") {
+    sequences.delete(wallet.address);
+    throw new Rejected(`Stellar did not take the transaction (${sent.status})`);
+  }
+  onHash?.(sent.hash);
+  sequences.set(wallet.address, BigInt("sequence" in signed ? signed.sequence : 0));
+  const done = await server.pollTransaction(sent.hash, { attempts: 40, sleepStrategy: () => 1_000 });
+  if (done.status === "SUCCESS") {
+    return { tx: sent.hash, value: done.returnValue && scValToNative(done.returnValue) };
+  }
+  if (done.status === "NOT_FOUND") sequences.delete(wallet.address);
+  throw new Rejected(`The transaction ended as ${done.status}`, undefined, sent.hash);
+}
+
+/** Signs and sends one contract call, and waits until it is in a ledger. */
+export function call(wallet: Wallet, operation: xdr.Operation, onHash?: (tx: string) => void): Promise<Sent> {
+  return inOrder(wallet.address, async () => {
+    const result = await simulate(wallet.address, operation);
+    const account = await accountOf(wallet.address);
+    return submit(wallet, rpc.assembleTransaction(draft(account, [operation]), result).build(), [], onHash);
+  });
+}
+
+/** What a call needs to run. Taken from a call that is valid. */
+export async function footprintOf(address: string, operation: xdr.Operation): Promise<xdr.SorobanTransactionData> {
+  return (await simulate(address, operation)).transactionData.build();
+}
+
+/**
+ * Sends a call that is known to fail, so that the refusal is written in the
+ * ledger. The simulation stops these calls, so the resources come from a valid one.
+ */
+export function insist(wallet: Wallet, operation: xdr.Operation, resources: xdr.SorobanTransactionData): Promise<Sent> {
+  return inOrder(wallet.address, async () =>
+    submit(wallet, draft(await accountOf(wallet.address), [operation], resources), []));
+}
+
+/** Units of USDC, with 7 decimals. Undefined when the account cannot hold it yet. */
+export async function usdcOf(address: string): Promise<bigint | undefined> {
+  const { balanceEntry } = await server.getAssetBalance(address, USDC, PASSPHRASE);
+  return balanceEntry ? BigInt(balanceEntry.amount) : undefined;
+}
+
+export async function exists(address: string): Promise<boolean> {
+  return server.getAccount(address).then(() => true, () => false);
+}
+
+/** Test XLM from the network's own faucet. */
+export async function fund(address: string): Promise<void> {
+  await server.fundAddress(address).catch(async (error: unknown) => {
+    // The faucet also fails when the account was already created.
+    if (!(await exists(address))) throw error;
+  });
+}
+
+/** Buys one test USDC with test XLM. `helper` is a second test account to create on the way. */
+export function getUsdc(wallet: Wallet, helper?: Keypair): Promise<Sent> {
+  const operations = [
+    Operation.changeTrust({ asset: USDC }),
+    Operation.pathPaymentStrictReceive({
+      sendAsset: Asset.native(), sendMax: "50", destination: wallet.address, destAsset: USDC, destAmount: "1", path: [],
+    }),
+  ];
+  if (helper) {
+    const source = helper.publicKey();
+    operations.push(
+      Operation.createAccount({ destination: source, startingBalance: "10" }),
+      Operation.changeTrust({ asset: USDC, source }),
+    );
+  }
+  return inOrder(wallet.address, async () =>
+    submit(wallet, draft(await accountOf(wallet.address), operations), helper ? [helper] : []));
+}
