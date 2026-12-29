@@ -6,6 +6,7 @@ import { contractId, providerAddress } from "./stellar.ts";
 
 export { Answer } from "./answer.ts";
 export { ClaimQueue } from "./claim-queue.ts";
+export { History } from "./history.ts";
 
 const MAX_BODY = 20_000;
 const MAX_QUESTION = 8_000;
@@ -24,6 +25,7 @@ export default {
           models: models.map(({ id, name, price_per_block }) => ({ id, name, price_per_block })),
         });
       }
+      if (request.method === "GET" && pathname === "/channels") return json(await env.HISTORY.getByName("all").read());
       if (request.method !== "POST") return json({ error: "not found" }, 404);
 
       if (pathname === "/quotes") {
@@ -58,6 +60,10 @@ export default {
       console.error(JSON.stringify({ path: pathname, error: String(error) }));
       return json({ error: "Stellar did not answer. Try again." }, 502);
     }
+  },
+
+  async scheduled(_, env): Promise<void> {
+    await env.HISTORY.getByName("all").sync();
   },
 } satisfies ExportedHandler<Env>;
 
