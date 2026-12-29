@@ -2,7 +2,7 @@
 
 **Pay AI per block of tokens. If the block never comes, neither does the payment.**
 
-A Stellar contract where an AI provider can only collect for a block of an answer by publishing the key that opens that block. Payment and key travel in one transaction: both happen or neither does.
+The AI's answer arrives locked, in blocks of up to 100 tokens. The buyer signs a voucher for a block and gets the key that opens it. If the provider keeps the key, the Stellar contract settles it: the only way to collect is to publish that key on chain, in the same transaction as the payment.
 
 **The problem.** Paying an AI per use means someone goes first. Pay up front and the answer may never come; answer first and the payment may never come. A meter counts tokens, but it does not fix that.
 
@@ -15,8 +15,7 @@ A Stellar contract where an AI provider can only collect for a block of an answe
 | Contract: open, claim, recover | Done, tested on the compiled file |
 | Testnet deployment | Done, and the code on chain has the same hash as the local build |
 | Payments and cheats on testnet | Done, every balance checked. [Transactions below](#payments-on-testnet) |
-| Provider server: reads channels and claims on testnet | Done, live at [quarkpay.emanuel-benavides.workers.dev](https://quarkpay.emanuel-benavides.workers.dev/provider). [How to check it](#provider-server) |
-| Provider server: encrypts a real model's answer | Not built |
+| Provider server: sells a real model's answer in locked blocks | Done, tested on testnet. [How to check it](#provider-server) |
 | Web page to ask, pay, read and recover | Not built |
 
 Nothing here is audited. Do not use it with real money.
@@ -60,7 +59,7 @@ Needs [Node.js](https://nodejs.org) 22.18+. No keys to set up: it creates its ow
 
 ```sh
 npm install
-npm test                    # key chain and vouchers, checked against the contract
+npm test                    # key chain, vouchers and locked blocks
 npm run testnet:payments    # about 1.5 minutes
 ```
 
@@ -82,33 +81,41 @@ Each buyer started with 1 USDC. They ended with 0.99 and 0.95, and the providers
 
 ### Provider server
 
-A Cloudflare Worker that reads channels and claims with the provider's account. To check the one that is live, in about 30 seconds:
+A Cloudflare Worker that quotes a price, runs an open model and sells its answer block by block. To check the one that is live, in about a minute:
 
 ```sh
 WORKER_URL=https://quarkpay.emanuel-benavides.workers.dev npm run testnet:worker
 ```
 
-It opens two channels, reads one through the server and sends a fake key that must be refused. Then it sends two real claims at the same time and checks that they add exactly 0.02 USDC to the provider's balance.
+It buys two real answers, one from each model. In one the buyer pays one block and leaves, and the provider must collect it with nobody calling the server again. In the other the buyer pays every block, checks each key against the one before it, and tries a changed quote, a second channel for the same quote, a voucher from another channel and a block that is not written yet. At the end the provider's balance must have grown by exactly the blocks that were opened.
 
-To run your own, without a Cloudflare account:
+To run your own you need a free Cloudflare account, because the model runs on [Workers AI](https://developers.cloudflare.com/workers-ai/) even in local development:
 
 ```sh
+npx wrangler login
 npm run server:account    # once: creates the provider's testnet account
 npm run server            # leave it running
 npm run testnet:worker    # in another terminal
 ```
 
-Claims go through a queue, a Durable Object, because Stellar numbers the transactions of an account and two sent at once would take the same number. Each claim waits for the one before it to reach a ledger, about 5 seconds.
+| Request | Body | Answer |
+|---|---|---|
+| `GET /provider` | | The contract, the provider's address, and the models with their prices |
+| `POST /quotes` | `model`, `max_blocks`, optional `seconds` | A `quote` and its `anchor`. Open the channel with exactly those terms |
+| `POST /answers/:anchor` | `quote`, `channel`, `messages`, optional `temperature` | One JSON object per line, as the model writes: `{"block":1,"sealed":"..."}`, and at the end `{"end":{"blocks":2}}`. Asking again returns the same blocks |
+| `POST /answers/:anchor/vouchers` | `blocks`, `signature` | The `key` of that block, which also gives the earlier ones |
 
-| Request | Answer |
-|---|---|
-| `GET /provider` | The contract and the provider's address |
-| `GET /channels/:id` | The channel, read from the contract |
-| `POST /claims` | `202` and the transaction hash, or `422` and the contract's error code. A claim that the contract would reject is not sent |
+- **The server reads the channel from the contract before running the model:** token, price, anchor, number of blocks, provider and deadline.
+- **No quote is stored.** The last key is an HMAC of the quote, so a changed quote leads to another anchor.
+- **Each block is locked with AES-GCM.** Its key goes through HKDF first, because a plain SHA-256 of it is the previous key, which the buyer already has.
+- **One claim per answer.** The server collects when every block is paid, or after 30 quiet seconds, or one minute before the deadline. If Stellar does not answer, it tries again every 5 seconds.
+- **Claims go through a queue,** because Stellar numbers the transactions of an account and two sent at once would take the same number.
+- **Questions and unlocked text are not stored.** The locked blocks are deleted at the deadline.
 
 | Variable | Used for |
 |---|---|
 | `PROVIDER_SECRET` | The provider's secret key. `server:account` writes it to `server/.dev.vars`, which git ignores |
+| `QUOTE_SECRET` | Secret behind the quotes. `server:account` writes it too. Whoever has it can open any answer |
 | `WORKER_URL` | Optional. Server that `testnet:worker` checks. Default: `http://localhost:8787` |
 
 ## How it works
@@ -126,21 +133,26 @@ sequenceDiagram
     participant B as Buyer
     participant P as AI provider
     participant C as Contract
-    B->>P: question
+    B->>P: model and number of blocks
     P-->>B: price and anchor
     B->>C: open: deposit the cap (3 blocks = 0.03 USDC)
+    B->>P: question
     loop each block, while the buyer wants more
-        P-->>B: block i, encrypted with key i
+        P-->>B: block i, locked with key i
         B->>P: voucher "i blocks", signed off chain
-        P->>C: claim(voucher, key i)
-        Note over C: checks both, pays and publishes key i
-        C-->>B: key i, so the block opens
+        P-->>B: key i, so the block opens
+    end
+    P->>C: claim(newest voucher, newest key)
+    Note over C: checks both, pays every block and publishes the key
+    opt the provider kept key i
+        C-->>B: key i, if the provider collected for it
     end
     B->>C: recover, after the deadline
     C-->>B: everything that was not claimed
 ```
 
-- **The blockchain is the exchange itself.** Without it, someone has to be trusted to hold the money or the key.
+- **The blockchain is the judge, not the messenger.** Keys travel over HTTP in milliseconds. If one is missing, the provider can only collect by publishing it, and the buyer reads it there. If it does not collect, the buyer recovers the money.
+- **Without the contract,** someone has to be trusted to hold the money or the key.
 - **The wallet signs twice:** to open and to recover. A session key made for that channel signs the vouchers.
 - **Vouchers are cumulative.** The newest one replaces the earlier ones, and one claim can cover several blocks.
 
@@ -161,7 +173,9 @@ A channel has at most 1,000 blocks and lasts at most 7 days. Claiming all 1,000 
 ## What it does not guarantee
 
 - **Quality.** The contract proves that the key is right, not that the text is. A provider can encrypt garbage or a wrong answer. The buyer finds out when the block opens and stops there, so with one voucher per block the loss is one block.
-- **The provider's last block.** A buyer can receive an encrypted block and never sign for it. The buyer cannot read it, but the provider already spent the compute.
+- **The provider's compute.** The model writes the whole answer, and a buyer can stop signing at any block. The buyer cannot read the rest, but the provider already spent the compute.
+- **The size of a block.** A block has up to 100 tokens and costs the same if it is shorter, as the last one usually is. The buyer cannot check the count before paying.
+- **A provider that never collects.** Keys are given before the claim. If the server is down until the deadline, the buyer keeps the answer and recovers the money.
 - **Late claims.** A claim sent close to the deadline can fail after its key is already visible. Providers must simulate first and leave time to spare.
 - **Reused anchors.** The contract does not reject an anchor used before. A provider must serve only one channel per anchor, because keys published in one open the other.
 - **Unknown tokens.** The buyer chooses the token. Providers must check the token, price and deadline on chain before serving. Tokens that charge a fee on transfer are not supported.
