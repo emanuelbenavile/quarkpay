@@ -26,6 +26,8 @@ export interface Purchase {
   blocks: Block[];
   /** Blocks opened, which are the ones paid. */
   opened: number;
+  /** Vouchers signed: the most the provider can collect. */
+  signed: number;
   /** The AI kept a key, so the page is looking for it on the network. */
   searching?: boolean;
   stopped?: boolean;
@@ -37,11 +39,13 @@ export interface Purchase {
 export interface Request {
   wallet: Wallet;
   provider: Provider;
+  /** Where the provider answers. This same website when it is not given. */
+  server?: string;
   model: string;
   maxBlocks: number;
   /** How long the provider has to answer and to collect. */
   seconds: number;
-  messages: { role: "system" | "user"; content: string }[];
+  messages: { role: "system" | "user" | "assistant"; content: string }[];
   temperature?: number;
 }
 
@@ -112,9 +116,9 @@ export async function recover(wallet: Wallet, contract: string, channel: string)
  * signed only after the block before it opened, so at most one block is at risk.
  */
 export async function buy(request: Request, stop: AbortSignal, onChange: (purchase: Purchase) => void): Promise<void> {
-  const { wallet, provider, model, messages, temperature } = request;
+  const { wallet, provider, server = "", model, messages, temperature } = request;
   let purchase: Purchase = {
-    stage: "quoting", price: 0n, maxBlocks: request.maxBlocks, blocks: [], opened: 0, keyMs: [],
+    stage: "quoting", price: 0n, maxBlocks: request.maxBlocks, blocks: [], opened: 0, signed: 0, keyMs: [],
   };
   const change = (part: Partial<Purchase>) => {
     purchase = { ...purchase, ...part };
@@ -123,7 +127,7 @@ export async function buy(request: Request, stop: AbortSignal, onChange: (purcha
   change({});
 
   try {
-    const quoted = await post("/quotes", { model, max_blocks: request.maxBlocks, seconds: request.seconds });
+    const quoted = await post(`${server}/quotes`, { model, max_blocks: request.maxBlocks, seconds: request.seconds });
     const { quote, anchor } = (await quoted.json()) as Quote;
     const listed = provider.models.find(({ id }) => id === model);
     if (quote.price_per_block !== listed?.price_per_block || quote.max_blocks !== request.maxBlocks) {
@@ -149,13 +153,14 @@ export async function buy(request: Request, stop: AbortSignal, onChange: (purcha
     change({ stage: "answering", channel });
 
     const asked = performance.now();
-    const answer = await post(`/answers/${anchor}`, { quote, channel, messages, temperature });
-    const path = `/answers/${anchor}/vouchers`;
+    const answer = await post(`${server}/answers/${anchor}`, { quote, channel, messages, temperature });
+    const path = `${server}/answers/${anchor}/vouchers`;
     let previous = anchorBytes;
 
     const open = async (n: number, sealed: string) => {
       const started = performance.now();
       const signature = toHex(signVoucher(session, PASSPHRASE, provider.contract, id, n));
+      change({ signed: n });
       let key: Uint8Array | undefined;
       try {
         const response = (await (await post(path, { blocks: n, signature })).json()) as { key?: string };

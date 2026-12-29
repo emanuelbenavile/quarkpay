@@ -4,6 +4,7 @@ import { Backdrop } from "./backdrop.tsx";
 import { Bar } from "./bar.tsx";
 import { Copy } from "./copy-button.tsx";
 import { links } from "./data.ts";
+import { CLIENT, PROXY } from "./snippets.ts";
 import { useSection } from "./router.tsx";
 
 const base = location.origin;
@@ -11,6 +12,7 @@ const EXAMPLE = `${links.code}/blob/main/scripts/first-answer.ts`;
 
 const SECTIONS = [
   ["start", "Quick start"],
+  ["app", "Use it from your app"],
   ["flow", "The full flow"],
   ["endpoints", "Endpoints"],
   ["errors", "Errors"],
@@ -81,6 +83,14 @@ export function Docs() {
               <Code text={`curl ${base}/quotes \\\n  -d '{"model":"llama-3.1-8b","max_blocks":4}'`} />
               <p>Buy a whole answer on testnet. The script creates an account, gets test money and pays for each block:</p>
               <Code text={`git clone ${links.code}\ncd quarkpay && npm install\nnode scripts/first-answer.ts "What is a payment channel?"`} />
+            </Section>
+            <Section id="app">
+              <p>If your app already uses OpenAI's format, start this on your machine. The cap is the most it can spend, in test USDC:</p>
+              <Code text={PROXY} />
+              <p>Then change the base URL of your client. The rest of your code stays the same:</p>
+              <Code text={CLIENT} />
+              <p>It opens the channel, checks each key and signs one voucher per block. Your app gets plain text, block by block. If a block does not open, your app gets an error and nothing more is signed. What you do not use comes back when the deposit expires.</p>
+              <p>It does not support tools, images, audio or JSON mode. <a href={`${links.code}#use-it-from-your-app`} target="_blank" rel="noreferrer">See every option</a></p>
             </Section>
             <Section id="flow">
               <p>This is that script, complete. It uses the <code>protocol</code> folder of the repository, which signs vouchers, checks keys and opens blocks.</p>

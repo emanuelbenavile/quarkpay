@@ -104,7 +104,9 @@ async function submit(
   }
   onHash?.(sent.hash);
   sequences.set(wallet.address, BigInt(signed.sequence));
-  const done = await server.pollTransaction(sent.hash, { attempts: 40, sleepStrategy: () => 1_000 });
+  // Until it expires it can still enter a ledger, and by then "not found" is final.
+  const left = Number(signed.timeBounds!.maxTime) - Date.now() / 1_000 + 10;
+  const done = await server.pollTransaction(sent.hash, { attempts: Math.max(40, Math.ceil(left)), sleepStrategy: () => 1_000 });
   if (done.status === "SUCCESS") {
     return { tx: sent.hash, value: done.returnValue && scValToNative(done.returnValue) };
   }

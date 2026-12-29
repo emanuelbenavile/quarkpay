@@ -20,12 +20,12 @@ The AI's answer arrives locked, in blocks of up to 100 tokens. The buyer signs a
 | Provider server: sells a real model's answer in locked blocks | Done, tested on testnet. [How to check it](#provider-server) |
 | [Demo](https://quarkpay.emanuel-benavides.workers.dev/demo): ask, pay, read, recover, and try to cheat | Done. It creates a test account for you and every payment is a real testnet transaction |
 | [Console](https://quarkpay.emanuel-benavides.workers.dev/console): ask, pay, read and recover with your own wallet, and see your usage, models and channels | Done. Opens with Varial (formerly Freighter), xBull, LOBSTR, Albedo and five more. Paid on testnet with simulated Varial and Rabet extensions, not yet with the real ones |
+| [Local endpoint](#use-it-from-your-app) in the OpenAI format, so an app only changes its base URL | Done, tested on testnet with OpenAI's own client, unmodified |
 | [Checks on every pull request](https://github.com/emanuelbenavile/quarkpay/actions): contract, server and web | Done |
 
 **Unfinished**
 
 - **Money back for a wrong answer** ([#24](https://github.com/emanuelbenavile/quarkpay/issues/24)). Today you are protected if a block does not come, not if it is wrong.
-- **An OpenAI-compatible endpoint** ([#31](https://github.com/emanuelbenavile/quarkpay/issues/31)). For now an app has to use the requests listed [below](#requests).
 - **Starting a purchase with x402** ([#22](https://github.com/emanuelbenavile/quarkpay/issues/22)).
 
 Nothing here is audited. It runs on testnet only: do not use it with real money.
@@ -96,6 +96,46 @@ Buys one answer from the live server with a new account and prints it. It is the
 ```sh
 node scripts/first-answer.ts "What is a payment channel?"
 ```
+
+### Use it from your app
+
+One command starts an endpoint in the OpenAI format on your own machine:
+
+```sh
+npm run proxy -- --cap 0.5
+```
+
+Then point your app to it. With OpenAI's client only the base URL changes:
+
+```js
+import OpenAI from "openai";
+
+const client = new OpenAI({ baseURL: "http://localhost:4020/v1", apiKey: "not-used" });
+
+const stream = await client.chat.completions.create({
+  model: "granite-4-micro",
+  messages: [{ role: "user", content: "What is a payment channel?" }],
+  max_tokens: 300,
+  stream: true,
+});
+for await (const part of stream) process.stdout.write(part.choices[0]?.delta.content ?? "");
+```
+
+The program opens the channel, checks each key, signs a voucher per block and gives your app plain text. The first time, it creates a testnet account with test money and keeps its key in `.quarkpay/`, which git ignores.
+
+| Option | What it does |
+|---|---|
+| `--cap 0.5` | The most USDC this run can spend. Default: 1. When it is reached, requests get a 429 and nothing is signed |
+| `--model <id>` | Answers every request with this model, for apps where you cannot change the name |
+| `--port 4020` | Port on your machine |
+| `--server <url>` | Another provider |
+
+- **If a block does not open,** your app gets an error and nothing more is signed. At most one block is at risk.
+- **What you do not use comes back on its own** when the deposit expires, after 5 minutes. If the program was closed, it does it the next time it starts.
+- **`max_tokens` becomes blocks** of up to 100 tokens, and that sets the deposit.
+- **Not supported:** tools, images, audio, `n` above 1, `stop`, `logprobs` and JSON mode. Those requests get a 400 before any payment.
+- **Only programs on your machine can use it.** Web pages are refused.
+- **Run one at a time.** Two of them would send transactions from the same account and get in each other's way.
 
 ### Provider server
 

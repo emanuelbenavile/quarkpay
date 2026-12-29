@@ -249,6 +249,10 @@ th.number + th:not(.number), td.number + td:not(.number) { padding-left: 16px; }
 .panel > .quiet { margin-top: 14px; }
 .requests { display: grid; gap: 16px; }
 pre { overflow-x: auto; padding: 14px 16px; border-radius: 12px; background: var(--page); }
+.from-app { margin-bottom: 16px; }
+.from-app p { margin-top: 10px; max-width: 80ch; }
+.from-app .code { position: relative; margin-top: 10px; }
+.from-app .code .quiet { position: absolute; top: 9px; right: 9px; }
 
 .chart { position: relative; }
 .chart svg { display: block; }

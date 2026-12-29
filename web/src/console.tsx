@@ -11,6 +11,7 @@ import { TakeBack } from "./takeback.tsx";
 import { chartOf, type Period, PERIODS, salesOf, totalsOf, type View, viewOf } from "./usage.ts";
 import { useWallet } from "./wallet.ts";
 import { Copy } from "./copy-button.tsx";
+import { CLIENT, PROXY } from "./snippets.ts";
 
 // It brings the whole Stellar SDK. The rest of the console only reads.
 const Playground = lazy(() => import("./playground.tsx").then(({ Playground }) => ({ default: Playground })));
@@ -23,7 +24,7 @@ const PAGES: Record<string, { title: string; about: string; page: (props: PagePr
   "/console/usage": { title: "Usage", about: "What was sold, how much of each deposit was used and what the network charged.", page: Usage },
   "/console/models": { title: "Models", about: "What this provider sells, and the parameters it accepts.", page: Models },
   "/console/channels": { title: "Channels", about: "One deposit per answer. Every row can be checked on Stellar.", page: Channels },
-  "/console/api": { title: "API", about: "Five requests to ask, pay and read an answer.", page: Api },
+  "/console/api": { title: "API", about: "Use it from your app, or make the five requests yourself.", page: Api },
 };
 
 export function Console({ path }: { path: string }) {
@@ -363,6 +364,14 @@ function Api({ snapshot: { provider } }: { snapshot: Snapshot }) {
   ];
   return (
     <>
+      <section className="panel from-app">
+        <h2>Use it from your app</h2>
+        <p>This starts an endpoint in OpenAI's format on your machine. The cap is the most it can spend, in test USDC.</p>
+        <div className="code"><pre tabIndex={0}><code>{PROXY}</code></pre><Copy text={PROXY} /></div>
+        <p>Then change the base URL of your client:</p>
+        <div className="code"><pre tabIndex={0}><code>{CLIENT}</code></pre><Copy text={CLIENT} /></div>
+        <p className="note">It pays from its own testnet account, not from the wallet you connected here.</p>
+      </section>
       <ol className="requests">
         {requests.map(([title, code]) => <li key={title} className="panel"><div className="panel-head"><h2>{title}</h2><Copy text={code!} /></div><pre><code>{code}</code></pre></li>)}
       </ol>
