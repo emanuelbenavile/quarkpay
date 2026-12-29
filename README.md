@@ -2,7 +2,7 @@
 
 **Pay AI per block of tokens. If the block never comes, neither does the payment.**
 
-[Website](https://quarkpay.emanuel-benavides.workers.dev) · [Demo, no wallet needed](https://quarkpay.emanuel-benavides.workers.dev/demo) · [Console, with Freighter on testnet](https://quarkpay.emanuel-benavides.workers.dev/console)
+[Website](https://quarkpay.emanuel-benavides.workers.dev) · [Demo, no wallet needed](https://quarkpay.emanuel-benavides.workers.dev/demo) · [Console, with your Stellar wallet on testnet](https://quarkpay.emanuel-benavides.workers.dev/console)
 
 The AI's answer arrives locked, in blocks of up to 100 tokens. The buyer signs a voucher for a block and gets the key that opens it. If the provider keeps the key, the Stellar contract settles it: the only way to collect is to publish that key on chain, in the same transaction as the payment.
 
@@ -19,7 +19,7 @@ The AI's answer arrives locked, in blocks of up to 100 tokens. The buyer signs a
 | Payments and cheats on testnet | Done, every balance checked. [Transactions below](#payments-on-testnet) |
 | Provider server: sells a real model's answer in locked blocks | Done, tested on testnet. [How to check it](#provider-server) |
 | [Demo](https://quarkpay.emanuel-benavides.workers.dev/demo): ask, pay, read, recover, and try to cheat | Done. It creates a test account for you and every payment is a real testnet transaction |
-| [Console](https://quarkpay.emanuel-benavides.workers.dev/console): ask, pay, read and recover with your own wallet, and see your usage, models and channels | Done, tested with a simulated Freighter. Not tested yet with the real extension |
+| [Console](https://quarkpay.emanuel-benavides.workers.dev/console): ask, pay, read and recover with your own wallet, and see your usage, models and channels | Done. Opens with Varial (formerly Freighter), xBull, LOBSTR, Albedo and five more. Paid on testnet with simulated Varial and Rabet extensions, not yet with the real ones |
 | [Checks on every pull request](https://github.com/emanuelbenavile/quarkpay/actions): contract, server and web | Done |
 
 **Unfinished**

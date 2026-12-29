@@ -31,7 +31,7 @@ export function Playground({ snapshot, wallet }: { snapshot: Snapshot; wallet: W
         setStep("Creating your account on testnet");
         await fund(wallet.address);
       }
-      setStep("Sign it in Freighter");
+      setStep("Sign it in your wallet");
       await getUsdc(wallet);
     } catch (error) {
       setError(explain(error, "en"));
@@ -53,7 +53,7 @@ export function Playground({ snapshot, wallet }: { snapshot: Snapshot; wallet: W
       </section>
       <Ask wallet={wallet} provider={snapshot.provider} lang="en" parameters seconds={SECONDS} balance={balance === null ? 0n : balance} onMoved={look} />
       <p className="note">
-        You sign twice in Freighter: to deposit, and to take back what you did not use. In between, a key that lives in this page signs one
+        You sign twice in your wallet: to deposit, and to take back what you did not use. In between, a key that lives in this page signs one
         payment per block, and it can never spend more than your deposit.
       </p>
     </>

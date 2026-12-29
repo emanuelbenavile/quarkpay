@@ -1,101 +1,75 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Wallet } from "./network.ts";
+import type { Connected } from "./wallets.ts";
 
-const TESTNET = "Test SDF Network ; September 2015";
 const KEY = "quarkpay/wallet";
 
 // Only the console needs it, and only when somebody connects.
-const freighter = () => import("@stellar/freighter-api");
+const kit = () => import("./wallets.ts");
 
 export type Session =
-  | { status: "checking" }
   | { status: "out"; busy?: boolean; error?: string }
-  | { status: "in"; address: string; testnet: boolean };
+  | { status: "in"; account: Connected; testnet: boolean };
 
 /** The browser can refuse storage, and then the session lasts until the page closes. */
-function remember(connected: boolean) {
+function remember(account?: Connected) {
   try {
-    if (connected) localStorage.setItem(KEY, "freighter");
+    if (account) localStorage.setItem(KEY, JSON.stringify(account));
     else localStorage.removeItem(KEY);
   } catch { /* Nothing depends on it. */ }
 }
 
-function wasConnected(): boolean {
+/** Coming back does not ask again. An address is public, and the wallet still has to sign. */
+function remembered(): Session {
   try {
-    return localStorage.getItem(KEY) !== null;
-  } catch {
-    return false;
-  }
-}
-
-/** Freighter shows the transaction and the person decides. Nothing is sent from here. */
-async function sign(address: string, transaction: string): Promise<string> {
-  const { getNetwork, signTransaction } = await freighter();
-  const { networkPassphrase } = await getNetwork();
-  if (networkPassphrase !== TESTNET) throw new Error("Freighter is on another network. Switch it to Testnet and try again.");
-  const { signedTxXdr, signerAddress, error } = await signTransaction(transaction, { networkPassphrase: TESTNET, address });
-  if (error || !signedTxXdr) {
-    throw new Error(error?.code === -4 ? "You did not sign it in Freighter, so nothing was sent." : `Freighter could not sign it: ${error?.message ?? "no answer"}`);
-  }
-  if (signerAddress && signerAddress !== address) throw new Error("Freighter signed with another account. Choose the one you connected and try again.");
-  return signedTxXdr;
+    const { id, name, address } = JSON.parse(localStorage.getItem(KEY) ?? "null");
+    if (id && name && address) return { status: "in", account: { id, name, address }, testnet: true };
+  } catch { /* Not one of ours, or storage is refused. */ }
+  return { status: "out" };
 }
 
 export function useWallet() {
-  const [session, setSession] = useState<Session>(() => (wasConnected() ? { status: "checking" } : { status: "out" }));
-  const address = session.status === "in" ? session.address : undefined;
+  const [session, setSession] = useState(remembered);
+  const account = session.status === "in" ? session.account : undefined;
 
-  // Coming back does not ask again: Freighter remembers who it gave permission to.
+  // The person can change the account or the network in the wallet at any moment.
   useEffect(() => {
-    if (!wasConnected()) return;
-    let over = false;
-    (async () => {
-      const { getAddress, getNetwork } = await freighter();
-      const [{ address }, { networkPassphrase }] = await Promise.all([getAddress(), getNetwork()]);
-      if (!over) setSession(address ? { status: "in", address, testnet: networkPassphrase === TESTNET } : { status: "out" });
-    })().catch(() => { if (!over) setSession({ status: "out" }); });
-    return () => { over = true; };
-  }, []);
-
-  // The person can change the account or the network in Freighter at any moment.
-  useEffect(() => {
-    if (!address) return;
+    if (!account) return;
     let over = false;
     let stop = () => {};
-    freighter().then(({ WatchWalletChanges }) => {
+    kit().then(({ watch }) => {
       if (over) return;
-      const watcher = new WatchWalletChanges(3_000);
-      watcher.watch(({ address: next, networkPassphrase }) => {
-        // A locked wallet answers with nothing. That is not a change of account.
-        if (!over && next && networkPassphrase) setSession({ status: "in", address: next, testnet: networkPassphrase === TESTNET });
+      stop = watch(account.id, ({ address, testnet }) => {
+        if (over) return;
+        const next = address === account.address ? account : { ...account, address };
+        if (next !== account) remember(next);
+        setSession((now) => (now.status === "in" && now.account === next && now.testnet === testnet ? now : { status: "in", account: next, testnet }));
       });
-      stop = () => watcher.stop();
     }, () => {});
     return () => { over = true; stop(); };
-  }, [address]);
+  }, [account]);
 
   const connect = useCallback(async () => {
     setSession({ status: "out", busy: true });
     try {
-      const { getNetwork, isConnected, requestAccess } = await freighter();
-      if (!(await isConnected()).isConnected) throw new Error("Freighter is not in this browser. Install it, reload this page and connect again.");
-      const { address, error } = await requestAccess();
-      if (error || !address) throw new Error("Freighter did not share your address. Accept the connection there to continue.");
-      const { networkPassphrase } = await getNetwork();
-      remember(true);
-      setSession({ status: "in", address, testnet: networkPassphrase === TESTNET });
+      const chosen = await (await kit()).choose();
+      if (!chosen) return setSession({ status: "out" });
+      const { testnet, ...account } = chosen;
+      remember(account);
+      setSession({ status: "in", account, testnet });
     } catch (error) {
       setSession({ status: "out", error: error instanceof Error ? error.message : String(error) });
     }
   }, []);
 
   const disconnect = useCallback(() => {
-    remember(false);
+    remember();
     setSession({ status: "out" });
+    kit().then(({ forget }) => forget()).catch(() => {});
   }, []);
 
   const wallet = useMemo<Wallet | undefined>(
-    () => address ? { address, sign: (transaction) => sign(address, transaction) } : undefined, [address],
+    () => account && { address: account.address, sign: async (transaction) => (await kit()).sign(account, transaction) }, [account],
   );
   return { session, wallet, connect, disconnect };
 }
