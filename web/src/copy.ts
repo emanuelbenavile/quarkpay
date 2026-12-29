@@ -21,7 +21,7 @@ export const TEXTS: Record<Lang, Copy> = {
     menu: "Secciones", language: "Idioma", how: "Cómo funciona", console: "Consola", panel: "Abrir el panel", demo: "Probar la demo",
     promise: "Paga la IA por lo que responde, a tu medida.",
     pray: {
-      lines: ["Pagas primero.", "Y rezas."], answer: "Pagas contra entrega.",
+      lines: ["¿Pagar primero", "y rezar?"], answer: "Pagas contra entrega.",
       text: "El proveedor solo cobra si entrega la llave que abre tu respuesta.",
     },
     steps: [
@@ -63,7 +63,7 @@ export const TEXTS: Record<Lang, Copy> = {
     menu: "Sections", language: "Language", how: "How it works", console: "Console", panel: "Open the console", demo: "Try the demo",
     promise: "Pay AI for what it answers, on your terms.",
     pray: {
-      lines: ["Pay first.", "Then pray."], answer: "Pay on delivery.",
+      lines: ["Pay first,", "then pray?"], answer: "Pay on delivery.",
       text: "The provider only gets paid by handing over the key that opens your answer.",
     },
     steps: [
@@ -105,7 +105,7 @@ export const TEXTS: Record<Lang, Copy> = {
     menu: "Seções", language: "Idioma", how: "Como funciona", console: "Console", panel: "Abrir o console", demo: "Testar a demo",
     promise: "Pague a IA pelo que ela responde, na sua medida.",
     pray: {
-      lines: ["Paga primeiro.", "E reza."], answer: "Paga na entrega.",
+      lines: ["Pagar primeiro", "e rezar?"], answer: "Paga na entrega.",
       text: "O provedor só recebe se entregar a chave que abre a sua resposta.",
     },
     steps: [
