@@ -6,28 +6,15 @@ import { type Lang, TEXTS, useLang } from "./copy.ts";
 import { amount, links, short, useSnapshot } from "./data.ts";
 import { BlockIcon, ReceiptIcon, VoucherIcon } from "./icons.tsx";
 import { Link, useSection } from "./router.tsx";
-import { HowItWorks } from "./scene.tsx";
-
-function Unanswered() {
-  return (
-    <svg className="unanswered" viewBox="0 0 300 200" aria-hidden="true">
-      {[0, 1, 2].map((i) => (
-        <g key={i} transform={`translate(0 ${20 + i * 58})`}>
-          <circle className="full" cx="42" cy="22" r="20" />
-          <rect className="empty" x="84" y="4" width="186" height="36" rx="18" />
-        </g>
-      ))}
-    </svg>
-  );
-}
+import { HowItWorks, PayAndPray } from "./scene.tsx";
 
 const BENEFITS = [<BlockIcon />, <ReceiptIcon />, <VoucherIcon />];
 
 /** The official logo, unaltered. */
 const StellarLogo = () => <img src="/stellar-white.png" alt="Stellar" width="720" height="180" />;
 
-function Panel({ id, children, className = "" }: { id?: string; children: ReactNode; className?: string }) {
-  return <section id={id} className={`sheet ${className}`}>{children}</section>;
+function Panel({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return <section className={`sheet ${className}`}>{children}</section>;
 }
 
 export function Landing() {
@@ -50,33 +37,23 @@ export function Landing() {
       <main>
         <div className="hero" id="top">
           <Logotype />
-          <div data-calm>
-            <h1>{t.promise}</h1>
-            <p>{t.heroStellar}</p>
-          </div>
+          <h1 data-calm>{t.promise}</h1>
           {actions}
           <p className="powered">Powered by <StellarLogo /></p>
         </div>
 
-        <Panel className="pair">
-          <div>
-            <h2>{t.problem.title}</h2>
-            {t.problem.text.map((text) => <p key={text}>{text}</p>)}
-          </div>
-          <Unanswered />
-        </Panel>
+        <PayAndPray lang={lang} />
+        <HowItWorks lang={lang} />
 
-        <Panel id="how">
-          <h2>{t.how}</h2>
-          <HowItWorks lang={lang} />
+        <Panel className="benefits">
+          {t.benefits.map(({ title, line, proof }, i) => (
+            <div key={title}>
+              {BENEFITS[i]}
+              <h2>{title}</h2>
+              <div><p className="line">{line}</p><p>{proof}</p></div>
+            </div>
+          ))}
         </Panel>
-
-        {t.benefits.map(({ title, line, proof }, i) => (
-          <Panel key={title} className="pair benefit">
-            <div>{BENEFITS[i]}<h2>{title}</h2></div>
-            <div><p className="line">{line}</p><p>{proof}</p></div>
-          </Panel>
-        ))}
 
         <Panel>
           <h2>{t.who.title}</h2>

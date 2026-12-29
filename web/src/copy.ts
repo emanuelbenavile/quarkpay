@@ -5,11 +5,12 @@ export const LANGS: [Lang, string][] = [["es", "Español"], ["en", "English"], [
 
 interface Copy {
   menu: string; language: string; how: string; console: string; panel: string; demo: string;
-  promise: string; heroStellar: string; closing: string; fine: string; notice: string;
-  problem: { title: string; text: string[] };
+  promise: string; closing: string; fine: string; notice: string;
+  /** The two lines the scroll strikes out, and what takes their place. */
+  pray: { lines: [string, string]; answer: string; text: string };
   steps: { title: string; text: string }[];
-  /** What the moving drawing says: its description, the name under the contract, one word group per open block. */
-  scene: string; theContract: string; words: string[]; pause: string; play: string;
+  /** The purchase the scroll plays: its description, the question, and one word group per open block. */
+  story: { scene: string; question: string; words: string[]; contract: string; held: string; spent: string; paid: string; back: string };
   benefits: { title: string; line: string; proof: string }[];
   who: { title: string; cases: [string, string][] };
   stellar: { title: string; text: string; contract: string; last: string; network: string; testnet: string };
@@ -19,21 +20,20 @@ export const TEXTS: Record<Lang, Copy> = {
   es: {
     menu: "Secciones", language: "Idioma", how: "Cómo funciona", console: "Consola", panel: "Abrir el panel", demo: "Probar la demo",
     promise: "Paga la IA por lo que responde, a tu medida.",
-    heroStellar: "El contrato en Stellar guarda el dinero hasta que llega la respuesta.",
-    problem: {
-      title: "Pagó 3 veces y no recibió nada",
-      text: [
-        "Lo mostró un builder en testnet: un cliente x402 estándar pagó tres veces y la respuesta nunca llegó.",
-        "Cuando una petición pagada falla, tu app no sabe si el dinero salió. Y hoy la IA se paga antes de leerla.",
-      ],
+    pray: {
+      lines: ["Pagas primero.", "Y rezas."], answer: "Pagas contra entrega.",
+      text: "El proveedor solo cobra si entrega la llave que abre tu respuesta.",
     },
     steps: [
-      { title: "Pones un tope", text: "Eliges lo máximo que puede costar la respuesta. Ese dinero queda en el contrato, no en manos de la IA." },
-      { title: "Pagas por partes", text: "La respuesta llega cerrada, en bloques de hasta 100 tokens. Firmas el pago de un bloque y recibes la llave que lo abre." },
-      { title: "Recuperas lo que no usaste", text: "Pagaste solo los bloques que abriste. El resto lo recuperas cuando vence el plazo." },
+      { title: "Pones un tope", text: "Guardas 0,05 USDC en el contrato. Es lo máximo que puede costar tu respuesta." },
+      { title: "Pagas por partes", text: "Cada 0,01 USDC trae la llave de un bloque: hasta 100 tokens de tu respuesta." },
+      { title: "Recuperas lo que no usaste", text: "Pagaste 0,03 USDC. Los otros 0,02 vuelven a ti cuando vence el plazo." },
     ],
-    scene: "Una respuesta cerrada en cuatro bloques. El depósito queda en el contrato. Cada pago se vuelve la llave que abre un bloque, y lo que no se usa regresa.",
-    theContract: "El contrato", words: ["La luz azul", "se dispersa", "en el aire"], pause: "Pausar", play: "Reproducir",
+    story: {
+      scene: "Preguntas por qué el cielo es azul. Cinco monedas de 0,01 USDC entran al contrato. Tres se vuelven llaves y cada una abre un bloque de la respuesta. Los bloques forman la Q de QuarkPay y las dos monedas que no usaste vuelven a ti.",
+      question: "¿Por qué el cielo es azul?", words: ["La luz azul", "se dispersa", "en el aire"],
+      contract: "El contrato", held: "Guardado", spent: "Gastado", paid: "Pagaste", back: "Vuelven",
+    },
     benefits: [
       { title: "Sin respuesta, no hay cobro", line: "Lo que la IA no entrega vuelve a ti.",
         proof: "Para cobrar un bloque, el proveedor tiene que publicar la llave que lo abre. Si se la guarda, no cobra." },
@@ -62,21 +62,20 @@ export const TEXTS: Record<Lang, Copy> = {
   en: {
     menu: "Sections", language: "Language", how: "How it works", console: "Console", panel: "Open the console", demo: "Try the demo",
     promise: "Pay AI for what it answers, on your terms.",
-    heroStellar: "A Stellar contract holds the money until the answer arrives.",
-    problem: {
-      title: "Paid 3 times. Got nothing.",
-      text: [
-        "A builder showed it on testnet: a stock x402 client paid three times and the answer never came.",
-        "When a paid request fails, your app can’t tell whether the money moved. And today you pay for AI before you read it.",
-      ],
+    pray: {
+      lines: ["Pay first.", "Then pray."], answer: "Pay on delivery.",
+      text: "The provider only gets paid by handing over the key that opens your answer.",
     },
     steps: [
-      { title: "Set a cap", text: "Choose the most an answer can cost. The money sits in the contract, not with the AI." },
-      { title: "Pay piece by piece", text: "The answer arrives locked, in blocks of up to 100 tokens. Sign for one block and you get the key that opens it." },
-      { title: "Take back the rest", text: "You paid only for the blocks you opened. Once the deadline passes, the rest is yours to collect." },
+      { title: "Set a cap", text: "Put 0.05 USDC in the contract. It’s the most your answer can cost." },
+      { title: "Pay piece by piece", text: "Each 0.01 USDC brings the key to one block: up to 100 tokens of your answer." },
+      { title: "Get back what you didn’t use", text: "You paid 0.03 USDC. The other 0.02 comes back to you once the deadline passes." },
     ],
-    scene: "An answer locked in four blocks. The deposit sits in the contract. Each payment turns into the key that opens one block, and what is not used goes back.",
-    theContract: "The contract", words: ["Blue light", "scatters", "in the air"], pause: "Pause", play: "Play",
+    story: {
+      scene: "You ask why the sky is blue. Five coins of 0.01 USDC go into the contract. Three turn into keys, and each one opens a block of the answer. The blocks form the QuarkPay Q and the two coins you didn’t use come back to you.",
+      question: "Why is the sky blue?", words: ["Blue light", "scatters", "in the air"],
+      contract: "The contract", held: "Held", spent: "Spent", paid: "You paid", back: "Back to you",
+    },
     benefits: [
       { title: "No answer, no charge", line: "What the AI doesn’t deliver comes back to you.",
         proof: "To collect for a block, the provider has to publish the key that opens it. If it keeps the key, it doesn’t get paid." },
@@ -105,21 +104,20 @@ export const TEXTS: Record<Lang, Copy> = {
   pt: {
     menu: "Seções", language: "Idioma", how: "Como funciona", console: "Console", panel: "Abrir o console", demo: "Testar a demo",
     promise: "Pague a IA pelo que ela responde, na sua medida.",
-    heroStellar: "O contrato na Stellar guarda o dinheiro até a resposta chegar.",
-    problem: {
-      title: "Pagou 3 vezes e não recebeu nada",
-      text: [
-        "Um builder mostrou isso na testnet: um cliente x402 padrão pagou três vezes e a resposta nunca chegou.",
-        "Quando uma requisição paga falha, seu app não sabe se o dinheiro saiu. E hoje a IA é paga antes de ser lida.",
-      ],
+    pray: {
+      lines: ["Paga primeiro.", "E reza."], answer: "Paga na entrega.",
+      text: "O provedor só recebe se entregar a chave que abre a sua resposta.",
     },
     steps: [
-      { title: "Você define um teto", text: "Escolha o máximo que a resposta pode custar. Esse dinheiro fica no contrato, não nas mãos da IA." },
-      { title: "Paga por partes", text: "A resposta chega fechada, em blocos de até 100 tokens. Você assina o pagamento de um bloco e recebe a chave que o abre." },
-      { title: "Recupera o que não usou", text: "Você pagou só pelos blocos que abriu. O resto você recupera quando o prazo vence." },
+      { title: "Você define um teto", text: "Guarda 0,05 USDC no contrato. É o máximo que a sua resposta pode custar." },
+      { title: "Paga por partes", text: "Cada 0,01 USDC traz a chave de um bloco: até 100 tokens da sua resposta." },
+      { title: "Recupera o que não usou", text: "Você pagou 0,03 USDC. Os outros 0,02 voltam para você quando o prazo vence." },
     ],
-    scene: "Uma resposta fechada em quatro blocos. O depósito fica no contrato. Cada pagamento vira a chave que abre um bloco, e o que não é usado volta.",
-    theContract: "O contrato", words: ["A luz azul", "se espalha", "no ar"], pause: "Pausar", play: "Reproduzir",
+    story: {
+      scene: "Você pergunta por que o céu é azul. Cinco moedas de 0,01 USDC entram no contrato. Três viram chaves e cada uma abre um bloco da resposta. Os blocos formam o Q da QuarkPay e as duas moedas que você não usou voltam para você.",
+      question: "Por que o céu é azul?", words: ["A luz azul", "se espalha", "no ar"],
+      contract: "O contrato", held: "Guardado", spent: "Gasto", paid: "Você pagou", back: "Voltam",
+    },
     benefits: [
       { title: "Sem resposta, sem cobrança", line: "O que a IA não entrega volta para você.",
         proof: "Para cobrar um bloco, o provedor precisa publicar a chave que o abre. Se ficar com ela, não recebe." },
