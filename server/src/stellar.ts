@@ -51,6 +51,11 @@ export async function sendClaim(env: Env, claim: Claim): Promise<string> {
   return sent.hash;
 }
 
+/** Waits until a transaction is in a ledger, or until it is too late for it to get in. */
+export async function waitForLedger(env: Env, hash: string): Promise<void> {
+  await new rpc.Server(env.RPC_URL).pollTransaction(hash, { attempts: 60, sleepStrategy: () => 1_000 });
+}
+
 const options = (networkPassphrase: string) => ({ fee: String(Number(BASE_FEE) * 100), networkPassphrase });
 
 async function simulate(server: rpc.Server, tx: Transaction): Promise<rpc.Api.SimulateTransactionSuccessResponse> {

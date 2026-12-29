@@ -15,7 +15,7 @@ A Stellar contract where an AI provider can only collect for a block of an answe
 | Contract: open, claim, recover | Done, tested on the compiled file |
 | Testnet deployment | Done, and the code on chain has the same hash as the local build |
 | Payments and cheats on testnet | Done, every balance checked. [Transactions below](#payments-on-testnet) |
-| Provider server: reads channels and claims on testnet | Runs locally, not published yet. [How to run it](#provider-server) |
+| Provider server: reads channels and claims on testnet | Done, live at [quarkpay.emanuel-benavides.workers.dev](https://quarkpay.emanuel-benavides.workers.dev/provider). [How to check it](#provider-server) |
 | Provider server: encrypts a real model's answer | Not built |
 | Web page to ask, pay, read and recover | Not built |
 
@@ -82,15 +82,23 @@ Each buyer started with 1 USDC. They ended with 0.99 and 0.95, and the providers
 
 ### Provider server
 
-A Cloudflare Worker that reads channels and claims with the provider's account. It runs on your machine, without a Cloudflare account.
+A Cloudflare Worker that reads channels and claims with the provider's account. To check the one that is live, in about 30 seconds:
+
+```sh
+WORKER_URL=https://quarkpay.emanuel-benavides.workers.dev npm run testnet:worker
+```
+
+It opens two channels, reads one through the server and sends a fake key that must be refused. Then it sends two real claims at the same time and checks that they add exactly 0.02 USDC to the provider's balance.
+
+To run your own, without a Cloudflare account:
 
 ```sh
 npm run server:account    # once: creates the provider's testnet account
 npm run server            # leave it running
-npm run testnet:worker    # in another terminal, about 20 seconds
+npm run testnet:worker    # in another terminal
 ```
 
-The last command opens a channel, reads it through the server, sends a fake key that must be refused, and then checks that a real claim adds exactly 0.01 USDC to the provider's balance.
+Claims go through a queue, a Durable Object, because Stellar numbers the transactions of an account and two sent at once would take the same number. Each claim waits for the one before it to reach a ledger, about 5 seconds.
 
 | Request | Answer |
 |---|---|
