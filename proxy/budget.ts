@@ -3,7 +3,7 @@ export class Budget {
   readonly cap: bigint;
   /** Covered by vouchers already signed. */
   spent = 0n;
-  /** Deposits of the answers in progress: the most they can still cost. */
+  /** The answers in progress: the most they can still cost. */
   #held = 0n;
 
   constructor(cap: bigint) {
@@ -16,6 +16,11 @@ export class Budget {
     const fit = Number(left / price < BigInt(blocks) ? left / price : BigInt(blocks));
     this.#held += BigInt(fit) * price;
     return fit;
+  }
+
+  /** How many more blocks fit under the cap, without holding them. */
+  fits(price: bigint): number {
+    return Number((this.cap - this.spent - this.#held) / price);
   }
 
   settle(held: number, signed: number, price: bigint): void {

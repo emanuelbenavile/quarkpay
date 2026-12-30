@@ -4,20 +4,27 @@ import { sealBlock } from "../../protocol/block.ts";
 import { type Channel, ContractError } from "../../protocol/channel.ts";
 import { toHex } from "../../protocol/hex.ts";
 import { anchorOf, keyOf } from "../../protocol/keychain.ts";
+import { contentHash, questionMessage } from "../../protocol/question.ts";
 import { voucherMessage } from "../../protocol/voucher.ts";
 import { isQuotaError, QUOTA_USED_UP } from "./free-quota.ts";
 import { answerInBlocks, type Message } from "./models.ts";
 import { lastKeyOf, type Quote } from "./quote.ts";
 import { contractId, providerAddress, readChannel, Rejected } from "./stellar.ts";
 
+/** One question, signed by whoever opened the channel. */
 export interface Order {
   quote: Quote;
   channel: Uint8Array;
+  number: number;
+  /** The first block of its answer, counted from the start of the channel. */
+  first: number;
+  /** Most blocks its answer can have. */
+  blocks: number;
   messages: Message[];
   temperature: number;
+  signature: Uint8Array;
 }
 
-/** The part of an order that is stored. The question is not. */
 interface Sale {
   quote: Quote;
   channel: Uint8Array;
@@ -28,72 +35,128 @@ interface Voucher {
   signature: Uint8Array;
   receivedAt: number;
 }
+/** The last question. Its text is not stored, only the hash. */
+interface Asked {
+  number: number;
+  first: number;
+  blocks: number;
+  content: string;
+}
 interface End {
+  /** Of this answer, not of the channel. */
   blocks: number;
   error?: string;
 }
-export type Refusal = { error: string; status: 409 | 422 };
+/** The answer being written. It lives in memory: a restart loses the text that nobody paid for. */
+interface Draft {
+  first: number;
+  lastKey: Uint8Array;
+  anchor: Uint8Array;
+  maxBlocks: number;
+  texts: string[];
+  sealing: boolean;
+  /** The model has nothing else to say. */
+  end?: { error?: string };
+}
+export type Refusal = {
+  error: string;
+  status: 409 | 422;
+  /** The block to pay for before asking again. The buyer may have lost it on the way. */
+  unpaid?: { block: number; sealed: Uint8Array };
+};
 
-/** How long the buyer can be quiet before the provider collects what it has. */
-const QUIET_MS = 30_000;
+/** How long without payments before the provider collects what it has. */
+const QUIET_MS = 120_000;
 /** Time kept free before the deadline: a claim takes about 5 seconds, plus its turn. */
 const MARGIN_MS = 60_000;
 const RETRY_MS = 5_000;
 
 /**
- * One answer for one channel. There is an instance per anchor, so a chain is never
- * used twice: the keys published in one channel would open the other for free.
+ * The answers of one channel, one after the other. There is an instance per anchor, so
+ * a chain is never used twice: the keys published in one channel would open the other
+ * for free.
+ *
+ * A block gets its number, is locked and is sent only when the one before it is paid.
+ * So at most one block is waiting for payment, and no key ever opens two texts.
  *
  * It returns a key as soon as it has the voucher that pays for it, and collects the
- * newest voucher later, in a single transaction. The alarm does it even if nobody
- * calls the server again.
+ * newest voucher later, in a single transaction for all the answers since the last
+ * one. The alarm does it even if nobody calls the server again.
  */
 export class Answer extends DurableObject<Env> {
   #store = this.ctx.storage.kv;
-  #writing = false;
+  #draft: Draft | undefined;
   #waiting: (() => void)[] = [];
 
-  /** Checks on chain that the channel can pay, and starts the model once. */
-  async start(order: Order): Promise<Refusal | undefined> {
-    const taken = () => {
-      const sale = this.#store.get<Sale>("sale");
-      return sale && { sameChannel: toHex(sale.channel) === toHex(order.channel) };
-    };
-    if (!taken()) {
-      let channel: Channel;
+  /** Starts the model once per question. The first one also checks on chain that the channel can pay. */
+  async ask(order: Order): Promise<Refusal | undefined> {
+    const { quote, channel, number, first, blocks } = order;
+    let sale = this.#store.get<Sale>("sale");
+    if (!sale) {
+      let found: Channel;
       try {
-        channel = await readChannel(this.env, order.channel);
+        found = await readChannel(this.env, channel);
       } catch (error) {
         // An error loses its class on the way back to the Worker.
         if (error instanceof Rejected) return { error: error.message, status: 422 };
         throw error;
       }
-      const lastKey = await lastKeyOf(this.env, order.quote);
-      const problem = this.#problemWith(channel, order.quote, anchorOf(lastKey, order.quote.max_blocks));
+      const problem = this.#problemWith(found, quote, anchorOf(await lastKeyOf(this.env, quote), quote.max_blocks));
       if (problem) return { error: problem, status: 422 };
-      // Another request may have started the answer while this one was reading.
-      if (!taken()) {
-        this.#store.put<Sale>("sale", {
-          quote: order.quote, channel: order.channel, sessionKey: channel.terms.session_key,
-        });
-        await this.#schedule();
-        this.#writing = true;
-        void this.#write(order, lastKey);
-      }
+      sale = { quote, channel, sessionKey: found.terms.session_key };
     }
-    return taken()?.sameChannel ? undefined : { error: "this quote already has a channel", status: 409 };
+    const lastKey = await lastKeyOf(this.env, quote);
+
+    // Nothing waits from here to the last write, so two requests cannot mix.
+    sale = this.#store.get<Sale>("sale") ?? sale;
+    if (toHex(sale.channel) !== toHex(channel)) return { error: "this quote already has a channel", status: 409 };
+    const content = contentHash(quote.model, order.messages, order.temperature);
+    const message = questionMessage(this.env.NETWORK_PASSPHRASE, contractId, channel, { number, first, blocks, content });
+    if (!verify(message, order.signature, sale.sessionKey)) return { error: "the question is not signed by the buyer", status: 422 };
+
+    const asked = this.#store.get<Asked>("asked");
+    if (asked?.number === number) {
+      const same = asked.first === first && asked.blocks === blocks && asked.content === toHex(content);
+      return same ? undefined : { error: "that number has another question", status: 409 };
+    }
+    if (asked && number < asked.number) return { error: "that question is old", status: 409 };
+    if (Date.now() > quote.deadline * 1_000 - MARGIN_MS) return { error: "too close to the deadline", status: 409 };
+    const written = this.#written();
+    if (written > this.#paid()) {
+      const sealed = this.#store.get<Uint8Array>(blockName(written))!;
+      return { error: "the last block is not paid", status: 409, unpaid: { block: written, sealed } };
+    }
+    if (first !== written + 1) return { error: `the next block is ${written + 1}`, status: 409 };
+    if (written + blocks > quote.max_blocks) return { error: "the channel does not have that many blocks left", status: 409 };
+
+    this.#store.put<Sale>("sale", sale);
+    this.#store.put<Asked>("asked", { number, first, blocks, content: toHex(content) });
+    this.#store.delete("end");
+    // The last block stays because its number says how many were written.
+    for (const [name] of [...this.#store.list({ prefix: "block:" })].slice(0, -1)) this.#store.delete(name);
+    const draft: Draft = {
+      first, lastKey, anchor: anchorOf(lastKey, quote.max_blocks), maxBlocks: quote.max_blocks, texts: [], sealing: false,
+    };
+    this.#draft = draft;
+    this.#wake();
+    void this.#write(order, draft);
+    await this.#schedule();
+    return undefined;
   }
 
-  /** The locked blocks, one JSON object per line, from the first one and as they are written. */
-  read(): ReadableStream<Uint8Array> {
+  /** The locked blocks of one answer, one JSON object per line, from its first one and as they are written. */
+  read(number: number): ReadableStream<Uint8Array> {
     const { readable, writable } = new IdentityTransformStream();
     // The buyer can leave at any time. The answer goes on and can be asked for again.
-    this.#send(writable.getWriter()).catch(() => {});
+    this.#send(number, writable.getWriter()).catch(() => {});
     return readable;
   }
 
-  /** Keeps the voucher first and only then gives the key it pays for. */
-  async pay(blocks: number, signature: Uint8Array): Promise<Refusal | { key: string }> {
+  /**
+   * Keeps the voucher first and only then gives the key it pays for. With `last`, the
+   * buyer wants nothing else of this answer.
+   */
+  async pay(blocks: number, signature: Uint8Array, last = false): Promise<Refusal | { key: string }> {
     const sale = this.#store.get<Sale>("sale");
     if (!sale) return { error: "this answer has not started", status: 409 };
     if (blocks > this.#written()) return { error: "that block is not written yet", status: 409 };
@@ -102,8 +165,11 @@ export class Answer extends DurableObject<Env> {
     if (!verify(message, signature, sale.sessionKey)) return { error: "the voucher is not valid", status: 422 };
 
     const lastKey = await lastKeyOf(this.env, sale.quote);
-    if (blocks > (this.#store.get<Voucher>("voucher")?.blocks ?? 0)) {
+    // A voucher is public once it is collected, so sending an old one again changes nothing.
+    if (blocks > this.#paid()) {
       this.#store.put<Voucher>("voucher", { blocks, signature, receivedAt: Date.now() });
+      if (last) this.#end({ blocks: blocks + 1 - (this.#store.get<Asked>("asked")?.first ?? 1) });
+      else void this.#seal();
       await this.#schedule();
     }
     return { key: toHex(keyOf(lastKey, sale.quote.max_blocks, blocks)) };
@@ -117,7 +183,9 @@ export class Answer extends DurableObject<Env> {
     const owed = voucher && voucher.blocks > claimed;
     if (Date.now() >= sale.quote.deadline * 1_000) {
       if (owed) this.#log("lost", { voucher: voucher.blocks, claimed });
+      this.#draft = undefined;
       await this.ctx.storage.deleteAll();
+      this.#wake();
       return;
     }
     if (owed && Date.now() >= this.#collectAt(sale, voucher)) {
@@ -152,7 +220,6 @@ export class Answer extends DurableObject<Env> {
   }
 
   #collectAt(sale: Sale, voucher: Voucher): number {
-    if (this.#store.get<End>("end")?.blocks === voucher.blocks) return Date.now();
     return Math.min(voucher.receivedAt + QUIET_MS, sale.quote.deadline * 1_000 - MARGIN_MS);
   }
 
@@ -168,45 +235,74 @@ export class Answer extends DurableObject<Env> {
     return undefined;
   }
 
-  async #write({ quote, messages, temperature }: Order, lastKey: Uint8Array): Promise<void> {
-    const anchor = anchorOf(lastKey, quote.max_blocks);
-    let blocks = 0;
+  async #write({ quote, blocks, messages, temperature }: Order, draft: Draft): Promise<void> {
     let error: string | undefined;
     try {
-      for await (const text of answerInBlocks(this.env.AI, quote.model, quote.max_blocks, messages, temperature)) {
-        const key = keyOf(lastKey, quote.max_blocks, blocks + 1);
-        this.#store.put(blockName(blocks + 1), await sealBlock(key, anchor, blocks + 1, text));
-        blocks++;
-        this.#wake();
+      let texts = 0;
+      for await (const text of answerInBlocks(this.env.AI, quote.model, blocks, messages, temperature)) {
+        // The buyer is not interested anymore, so the model does not have to finish.
+        if (this.#draft !== draft) return;
+        draft.texts.push(text);
+        texts++;
+        void this.#seal();
       }
-      if (blocks === 0) error = "the model returned nothing";
+      if (texts === 0) error = "the model returned nothing";
     } catch (cause) {
       this.#log("model failed", { error: String(cause) });
       error = isQuotaError(cause) ? QUOTA_USED_UP : "the model stopped";
     }
-    this.#end({ blocks, ...(error && { error }) });
-    await this.#schedule();
+    draft.end = { ...(error && { error }) };
+    void this.#seal();
     if (error === QUOTA_USED_UP) await this.env.FREE_QUOTA.getByName("today").markUsedUp();
   }
 
-  async #send(writer: WritableStreamDefaultWriter<Uint8Array>): Promise<void> {
-    const line = (value: object) => writer.write(new TextEncoder().encode(`${JSON.stringify(value)}\n`));
-    for (let block = 1; ; ) {
-      const sealed = this.#store.get<Uint8Array>(blockName(block));
-      const end = this.#store.get<End>("end");
-      if (sealed) await line({ block: block++, sealed: toHex(sealed) });
-      else if (end) break;
-      else if (this.#writing) await new Promise<void>((resolve) => this.#waiting.push(resolve));
-      // The server restarted halfway. What is written can still be bought.
-      else this.#end({ blocks: block - 1, error: "the answer was interrupted" });
+  /** Locks the next block if the one before it is paid, and ends the answer after the last one. */
+  async #seal(): Promise<void> {
+    const draft = this.#draft;
+    if (!draft || draft.sealing) return;
+    draft.sealing = true;
+    const { lastKey, anchor, maxBlocks, texts } = draft;
+    while (texts[0] !== undefined && this.#paid() >= this.#written()) {
+      const block = this.#written() + 1;
+      const sealed = await sealBlock(keyOf(lastKey, maxBlocks, block), anchor, block, texts[0]);
+      if (this.#draft !== draft) return;
+      this.#store.put(blockName(block), sealed);
+      texts.shift();
+      this.#wake();
     }
-    await line({ end: this.#store.get<End>("end") });
+    draft.sealing = false;
+    if (draft.end && texts.length === 0) this.#end({ blocks: this.#written() + 1 - draft.first, ...draft.end });
+  }
+
+  async #send(number: number, writer: WritableStreamDefaultWriter<Uint8Array>): Promise<void> {
+    const line = (value: object) => writer.write(new TextEncoder().encode(`${JSON.stringify(value)}\n`));
+    let end: End | undefined;
+    for (let sent = 0; !end; ) {
+      const asked = this.#store.get<Asked>("asked");
+      if (asked?.number !== number) {
+        end = { blocks: sent, error: "another question took its place" };
+        break;
+      }
+      const block = asked.first + sent;
+      const sealed = this.#store.get<Uint8Array>(blockName(block));
+      if (sealed) {
+        await line({ block, sealed: toHex(sealed) });
+        sent++;
+        continue;
+      }
+      end = this.#store.get<End>("end");
+      if (end) break;
+      if (this.#draft) await new Promise<void>((resolve) => this.#waiting.push(resolve));
+      // The server restarted halfway. What was sent can still be paid, and the channel goes on.
+      else this.#end({ blocks: sent, error: "the answer was interrupted" });
+    }
+    await line({ end });
     await writer.close();
   }
 
   #end(end: End): void {
     this.#store.put<End>("end", end);
-    this.#writing = false;
+    this.#draft = undefined;
     this.#wake();
   }
 
@@ -214,10 +310,15 @@ export class Answer extends DurableObject<Env> {
     for (const resolve of this.#waiting.splice(0)) resolve();
   }
 
+  /** The number of the last block that was locked, counted from the start of the channel. */
   #written(): number {
-    let blocks = 0;
-    for (const _ of this.#store.list({ prefix: "block:" })) blocks++;
-    return blocks;
+    let last = 0;
+    for (const [name] of this.#store.list({ prefix: "block:" })) last = Number(name.slice("block:".length));
+    return last;
+  }
+
+  #paid(): number {
+    return this.#store.get<Voucher>("voucher")?.blocks ?? 0;
   }
 
   #log(event: string, details: object): void {

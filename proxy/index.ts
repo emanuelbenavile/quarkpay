@@ -1,13 +1,13 @@
 /**
  * An OpenAI-compatible endpoint on the buyer's own machine. Any app that takes a
- * base URL can use it: it opens the channel, checks every key, signs a voucher per
+ * base URL can use it: it opens a channel for several questions, checks every key, signs a voucher per
  * block and hands the app plain text. The key that signs never leaves this machine.
  */
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { parseArgs } from "node:util";
-import { buy, type Purchase } from "../web/src/buyer.ts";
+import { buy, type OpenChannel, type Purchase } from "../web/src/buyer.ts";
 import type { Provider } from "../web/src/data.ts";
 import { explain, Rejected } from "../web/src/errors.ts";
 import { PASSPHRASE, USDC } from "../web/src/network.ts";
@@ -22,8 +22,10 @@ const HELP = `npm run proxy -- [options]
   --model <id>      Answer every request with this model, whatever the app asks for
   --server <url>    The provider. Default: https://quarkpay.emanuel-benavides.workers.dev`;
 
-/** How long the provider has to answer and to collect. What is left comes back after it. */
-const SECONDS = 300;
+/** How long a channel takes questions. What is left in it comes back after that. */
+const SECONDS = 900;
+/** Blocks in the deposit of a channel, unless the cap leaves room for less. */
+const CHANNEL_BLOCKS = 40;
 /** How long the app waits for a key that the provider did not give. */
 const KEY_WAIT_MS = 30_000;
 const MAX_BODY = 1_000_000;
@@ -83,6 +85,8 @@ async function getProvider(): Promise<Provider> {
 const said = (text: string) => console.log(`${new Date().toTimeString().slice(0, 8)}  ${text}`);
 const account = Account.open();
 const budget = new Budget(cap);
+/** Channels that can take more questions. A new run starts with none, because their keys are not saved. */
+const channels: OpenChannel[] = [];
 
 /**
  * Buys an answer and gives its text block by block. It throws if a block does not
@@ -90,8 +94,9 @@ const budget = new Budget(cap);
  */
 async function* answer(ask: Ask, provider: Provider, gone: AbortSignal, onChannel: (purchase: Purchase) => void): AsyncGenerator<string> {
   const price = BigInt(provider.models.find(({ id }) => id === ask.model)!.price_per_block);
-  const maxBlocks = budget.hold(ask.maxBlocks, price);
-  if (maxBlocks === 0) {
+  // One more than the answer: going on after a stopped answer pays for the block that it left.
+  const held = budget.hold(ask.maxBlocks + 1, price);
+  if (held === 0) {
     throw new ChatError(429, "insufficient_quota", `The spending cap of ${usdc(cap)} is reached. Start the program again with a higher --cap`);
   }
 
@@ -101,7 +106,7 @@ async function* answer(ask: Ask, provider: Provider, gone: AbortSignal, onChanne
   if (gone.aborted) leave();
 
   let last: Purchase | undefined;
-  let watched = false;
+  let watched: string | undefined;
   let late: NodeJS.Timeout | undefined;
   let given = 0;
   let wake = () => {};
@@ -109,12 +114,15 @@ async function* answer(ask: Ask, provider: Provider, gone: AbortSignal, onChanne
   let failure: unknown;
 
   const buying = (async () => {
-    await account.ready(BigInt(maxBlocks) * price);
-    if (stop.signal.aborted) return;
-    await buy({ ...ask, wallet: account.wallet, provider, server, maxBlocks, seconds: SECONDS }, stop.signal, (purchase) => {
+    const request = {
+      ...ask, wallet: account.wallet, provider, server, seconds: SECONDS,
+      maxBlocks: Math.min(ask.maxBlocks, held), budget: held, channelBlocks: Math.min(CHANNEL_BLOCKS, held + budget.fits(price)),
+      prepare: (deposit: bigint) => account.ready(deposit),
+    };
+    await buy(request, stop.signal, (purchase) => {
       last = purchase;
-      if (purchase.channel && !watched) {
-        watched = true;
+      if (purchase.channel && !purchase.reused && purchase.channel !== watched) {
+        watched = purchase.channel;
         account.watch({ channel: purchase.channel, contract, deadline: purchase.deadline! }, said);
       }
       onChannel(purchase);
@@ -123,18 +131,18 @@ async function* answer(ask: Ask, provider: Provider, gone: AbortSignal, onChanne
         late = undefined;
       }
       late ??= purchase.searching ? setTimeout(() => {
-        failure ??= new Error(`The provider did not give the key of block ${purchase.signed}`);
+        failure ??= new Error(`The provider did not give the key of block ${(purchase.channelOpened ?? 0) + 1}`);
         stop.abort();
         wake();
       }, KEY_WAIT_MS) : undefined;
       wake();
-    });
+    }, channels);
   })().catch((error: unknown) => { failure ??= error; }).finally(() => {
     // Only now is it certain that nothing more will be signed.
     clearTimeout(late);
     const signed = last?.signed ?? 0;
-    budget.settle(maxBlocks, signed, price);
-    if (last?.channel && last.opened === maxBlocks) account.forget(last.channel);
+    budget.settle(held, signed, price);
+    if (last?.channel && last.channelOpened === last.channelBlocks) account.forget(last.channel);
     if (last?.stage === "failed") failure ??= last.error;
     said(`${ask.model}: ${signed} ${signed === 1 ? "block" : "blocks"}, ${usdc(BigInt(signed) * price)}. Spent ${usdc(budget.spent)} of ${usdc(cap)}`);
     ended = true;
@@ -203,7 +211,8 @@ async function complete(request: IncomingMessage, response: ServerResponse): Pro
     quarkpay: {
       channel: last?.channel ?? null,
       blocks: last?.opened ?? 0,
-      paid: Number(BigInt(last?.opened ?? 0) * (last?.price ?? 0n)) / 1e7,
+      // Also the last block of the answer before this one, if the app left it unpaid.
+      paid: Number(BigInt((last?.opened ?? 0) + (last?.carried === undefined ? 0 : 1)) * (last?.price ?? 0n)) / 1e7,
     },
   });
   const reason = () => finishReason(parts, last!.maxBlocks, provider.tokens_per_block);

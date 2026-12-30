@@ -1,7 +1,7 @@
 import { fromHex, toHex } from "../../protocol/hex.ts";
 import type { Order } from "./answer.ts";
 import { QUOTA_USED_UP } from "./free-quota.ts";
-import { MAX_BLOCKS, type Message, models, TOKENS_PER_BLOCK } from "./models.ts";
+import { MAX_BLOCKS, MAX_CHANNEL_BLOCKS, type Message, models, TOKENS_PER_BLOCK } from "./models.ts";
 import { anchorOfQuote, isBetween, newQuote, parseQuote } from "./quote.ts";
 import { contractId, providerAddress } from "./stellar.ts";
 
@@ -26,6 +26,7 @@ export default {
           token: env.TOKEN,
           tokens_per_block: TOKENS_PER_BLOCK,
           max_blocks: MAX_BLOCKS,
+          max_channel_blocks: MAX_CHANNEL_BLOCKS,
           models: models.map(({ id, name, price_per_block }) => ({ id, name, price_per_block })),
         });
       }
@@ -35,7 +36,7 @@ export default {
       if (pathname === "/quotes") {
         const body = await readJson(request);
         const quote = newQuote(body?.["model"], body?.["max_blocks"], body?.["seconds"]);
-        if (!quote) return json({ error: `expected a model, 1 to ${MAX_BLOCKS} max_blocks and 120 to 3600 seconds` }, 400);
+        if (!quote) return json({ error: `expected a model, 1 to ${MAX_CHANNEL_BLOCKS} max_blocks and 120 to 3600 seconds` }, 400);
         if (await env.FREE_QUOTA.getByName("today").isUsedUp()) return json({ error: QUOTA_USED_UP }, 503);
         return json({ quote, anchor: await anchorOfQuote(env, quote) }, 201);
       }
@@ -48,19 +49,19 @@ export default {
         const body = await readJson(request);
         const signature = fromHex(body?.["signature"], 64);
         const blocks = body?.["blocks"];
-        if (!signature || !isBetween(blocks, 1, MAX_BLOCKS)) return json({ error: "expected blocks and signature" }, 400);
-        const outcome = await answer.pay(blocks, signature);
+        if (!signature || !isBetween(blocks, 1, MAX_CHANNEL_BLOCKS)) return json({ error: "expected blocks and signature" }, 400);
+        const outcome = await answer.pay(blocks, signature, body?.["last"] === true);
         return "key" in outcome ? json(outcome) : json({ error: outcome.error }, outcome.status);
       }
 
       const { success } = await env.VISITORS.limit(visitor);
       if (!success) return json({ error: "too many questions, wait a minute" }, 429);
       const order = parseOrder(await readJson(request));
-      if (!order) return json({ error: "expected quote, channel and messages" }, 400);
+      if (!order) return json({ error: "expected quote, channel, number, first_block, max_blocks, messages and signature" }, 400);
       if (toHex(await anchorOfQuote(env, order.quote)) !== anchor) return json({ error: "the quote was changed" }, 422);
-      const refusal = await answer.start(order);
-      if (refusal) return json({ error: refusal.error }, refusal.status);
-      return new Response(await answer.read(), { headers: { "content-type": "application/x-ndjson" } });
+      const refusal = await answer.ask(order);
+      if (refusal) return json({ error: refusal.error, unpaid: refusal.unpaid }, refusal.status);
+      return new Response(await answer.read(order.number), { headers: { "content-type": "application/x-ndjson" } });
     } catch (error) {
       console.error(JSON.stringify({ path: pathname, error: String(error) }));
       return json({ error: "Stellar did not answer. Try again." }, 502);
@@ -85,12 +86,21 @@ async function readJson(request: Request): Promise<Record<string, unknown> | und
 function parseOrder(body: Record<string, unknown> | undefined): Order | undefined {
   const quote = parseQuote(body?.["quote"]);
   const channel = fromHex(body?.["channel"], 32);
+  const signature = fromHex(body?.["signature"], 64);
+  const number = body?.["number"];
+  const first = body?.["first_block"];
+  const blocks = body?.["max_blocks"];
   const messages = body?.["messages"];
   const temperature = body?.["temperature"] ?? 0.6;
-  if (!quote || !channel || !Array.isArray(messages) || messages.length === 0 || !messages.every(isMessage)) return undefined;
+  if (!quote || !channel || !signature || !isBetween(number, 1, 0xffff_ffff)) return undefined;
+  if (!isBetween(first, 1, MAX_CHANNEL_BLOCKS) || !isBetween(blocks, 1, MAX_BLOCKS)) return undefined;
+  if (!Array.isArray(messages) || messages.length === 0 || !messages.every(isMessage)) return undefined;
   if (messages.reduce((size, { content }) => size + content.length, 0) > MAX_QUESTION) return undefined;
   if (typeof temperature !== "number" || temperature < 0 || temperature > 2) return undefined;
-  return { quote, channel, messages: messages.map(({ role, content }) => ({ role, content })), temperature };
+  return {
+    quote, channel, number, first, blocks, signature, temperature,
+    messages: messages.map(({ role, content }) => ({ role, content })),
+  };
 }
 
 function isMessage(value: unknown): value is Message {

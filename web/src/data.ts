@@ -8,7 +8,10 @@ export interface Provider {
   provider: string;
   token: string;
   tokens_per_block: number;
+  /** Of one answer. */
   max_blocks: number;
+  /** Of one channel, which can have several answers. */
+  max_channel_blocks: number;
   models: Model[];
 }
 

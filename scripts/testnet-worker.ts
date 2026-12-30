@@ -7,10 +7,13 @@ import { openBlock } from "../protocol/block.ts";
 import { calls, type Channel } from "../protocol/channel.ts";
 import { fromHex, toHex } from "../protocol/hex.ts";
 import { hashTimes } from "../protocol/keychain.ts";
+import { contentHash, signQuestion } from "../protocol/question.ts";
 import { signVoucher } from "../protocol/voucher.ts";
 import { balanceOf, buyUsdc, contractId, invoke, link, newParty, passphrase, read, usdc, USDC } from "./testnet.ts";
 
 const worker = process.env.WORKER_URL ?? "http://localhost:8787";
+// Short channels, so the provider collects soon: it does it a minute before the deadline.
+const SECONDS = 120;
 
 async function ask(path: string, body?: object): Promise<{ status: number; answer: any }> {
   const response = await fetch(worker + path, body && { method: "POST", body: JSON.stringify(body) });
@@ -32,7 +35,7 @@ await buyUsdc(buyer);
 const before = await balanceOf(provider);
 
 async function buy(model: { id: string }, question: string, maxBlocks: number) {
-  const { status, answer } = await ask("/quotes", { model: model.id, max_blocks: maxBlocks });
+  const { status, answer } = await ask("/quotes", { model: model.id, max_blocks: maxBlocks, seconds: SECONDS });
   assert.equal(status, 201);
   return openFor(answer, question);
 }
@@ -45,10 +48,16 @@ async function openFor({ quote, anchor }: { quote: any; anchor: string }, questi
   const { value, hash } = await invoke(buyer, calls.open(contractId, terms));
   const id = value as Uint8Array;
   console.log(`Opened a channel for up to ${quote.max_blocks} blocks of ${quote.model}\n  ${link(hash)}`);
-  const order = { quote, channel: toHex(id), messages: [{ role: "user", content: question }] };
+  /** A question signed by `signer`, for as many blocks as the channel has from `first` on. */
+  const orderOf = (content: string, number = 1, first = 1, signer = session) => {
+    const messages = [{ role: "user", content }];
+    const blocks = quote.max_blocks - first + 1;
+    const signed = signQuestion(signer, passphrase, contractId, id, { number, first, blocks, content: contentHash(quote.model, messages, 0.6) });
+    return { quote, channel: toHex(id), number, first_block: first, max_blocks: blocks, messages, temperature: 0.6, signature: toHex(signed) };
+  };
   const voucher = (blocks: number, channel = id) =>
     ({ blocks, signature: toHex(signVoucher(session, passphrase, contractId, channel, blocks)) });
-  return { id, anchor, terms, order, voucher, path: `/answers/${anchor}` };
+  return { id, anchor, terms, order: orderOf(question), orderOf, voucher, path: `/answers/${anchor}` };
 }
 type Purchase = Awaited<ReturnType<typeof buy>>;
 
@@ -96,13 +105,20 @@ async function waitForClaim(id: Uint8Array, blocks: number, seconds: number) {
 
 console.log("\n1. The buyer pays one block and leaves");
 const quiet = await buy(models[1], "Write a 300 word story about a lighthouse.", 5);
-let blocks = 0;
+let unpaid = "";
 for await (const { block, sealed: locked } of answerOf(quiet)) {
   if (block === 1) await unlock(quiet, quiet.terms.anchor, block, locked);
-  blocks = block;
+  else unpaid = locked;
+  if (unpaid) break;
 }
-assert.ok(blocks > 1, "the story was too short for this check");
-console.log(`It got ${blocks} locked blocks and opened 1`);
+assert.ok(unpaid, "the story was too short for this check");
+await sleep(3_000);
+await refuses(/not written/, 409, `${quiet.path}/vouchers`, quiet.voucher(3));
+console.log("It got 2 locked blocks and opened 1. The provider sends nothing else until the second is paid");
+await refuses(/not signed by the buyer/, 422, quiet.path, quiet.orderOf("And then?", 2, 3, Keypair.random()));
+const { answer: pending } = await ask(quiet.path, quiet.orderOf("And then?", 2, 3));
+assert.deepEqual(pending, { error: "the last block is not paid", unpaid: { block: 2, sealed: unpaid } });
+console.log("A new question is refused with the block to pay for first");
 
 console.log("\n2. The buyer pays every block");
 const full = await buy(models[0], "Explain in 150 words how a vending machine decides to release a snack.", 4);
@@ -122,7 +138,6 @@ for await (const { block, sealed: locked } of answerOf(full)) {
 }
 await refuses(/not written/, 409, `${full.path}/vouchers`, full.voucher(sealed.length + 1));
 await refuses(/not valid/, 422, `${full.path}/vouchers`, full.voucher(1, new Uint8Array(32)));
-console.log(`One claim for ${sealed.length} blocks, on chain ${await waitForClaim(full.id, sealed.length, 60)} s later`);
 
 const again: string[] = [];
 for await (const { sealed: locked } of answerOf(full)) again.push(locked);
@@ -131,7 +146,8 @@ console.log("Asking again returns the same blocks, without running the model");
 const second = await openFor({ quote: full.order.quote, anchor: full.anchor }, "Hello");
 await refuses(/already has a channel/, 409, second.path, second.order);
 
-await waitForClaim(quiet.id, 1, 60);
+console.log(`One claim for ${sealed.length} blocks, on chain ${await waitForClaim(full.id, sealed.length, SECONDS)} s later`);
+await waitForClaim(quiet.id, 1, SECONDS);
 console.log("\nThe provider also collected the first answer, with nobody calling it again");
 
 const earned = (await balanceOf(provider)) - before;

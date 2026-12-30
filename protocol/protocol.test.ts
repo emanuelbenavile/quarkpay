@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { Keypair, Networks, verify } from "@stellar/stellar-sdk";
 import { openBlock, sealBlock } from "./block.ts";
 import { anchorOf, keyOf, newLastKey } from "./keychain.ts";
+import { contentHash, questionMessage, signQuestion } from "./question.ts";
 import { signVoucher, voucherMessage } from "./voucher.ts";
 
 const CONTRACT = "CCDLDOG35XVFCRT7VRJ5FXYG54U7MZSZ42Z3YTGZS3KUAP67RMEZL3NC";
@@ -63,4 +64,35 @@ test("the key of the previous block is not the secret that locks this one", asyn
   const sealed = await sealBlock(keyOf(last, 2, 2), anchor, 2, "secret");
   const previous = await crypto.subtle.importKey("raw", keyOf(last, 2, 1).slice(), "AES-GCM", false, ["decrypt"]);
   await assert.rejects(crypto.subtle.decrypt({ name: "AES-GCM", iv: sealed.slice(0, 12) }, previous, sealed.slice(12)));
+});
+
+test("a question is signed with everything that identifies it", () => {
+  const content = contentHash("a", [{ role: "user", content: "hi" }], 0);
+  const question = { number: 2, first: 9, blocks: 8, content };
+  const session = Keypair.random();
+  const signature = signQuestion(session, Networks.TESTNET, CONTRACT, channel(1), question);
+  const accepts = (message: Uint8Array) => verify(message, signature, session.rawPublicKey());
+  const message = (changes = {}, id = channel(1), network: string = Networks.TESTNET) =>
+    questionMessage(network, CONTRACT, id, { ...question, ...changes });
+
+  assert.ok(accepts(message()));
+  for (const changes of [{ number: 3 }, { first: 10 }, { blocks: 9 }, { content: channel(0) }]) {
+    assert.ok(!accepts(message(changes)), JSON.stringify(Object.keys(changes)));
+  }
+  assert.ok(!accepts(message({}, channel(2))));
+  assert.ok(!accepts(message({}, channel(1), Networks.PUBLIC)));
+  for (const blocks of [2, 8, 9]) {
+    assert.ok(!accepts(voucherMessage(Networks.TESTNET, CONTRACT, channel(1), blocks)), "it is not a voucher");
+  }
+});
+
+test("the hash of a question changes with its model, text, role and temperature", () => {
+  const hashes = [
+    contentHash("a", [{ role: "user", content: "hi" }], 0),
+    contentHash("b", [{ role: "user", content: "hi" }], 0),
+    contentHash("a", [{ role: "user", content: "ho" }], 0),
+    contentHash("a", [{ role: "system", content: "hi" }], 0),
+    contentHash("a", [{ role: "user", content: "hi" }], 1),
+  ].map((hash) => Buffer.from(hash).toString("hex"));
+  assert.equal(new Set(hashes).size, hashes.length);
 });

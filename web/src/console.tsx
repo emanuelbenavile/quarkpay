@@ -393,7 +393,7 @@ function Models({ snapshot: { provider, channels } }: { snapshot: Snapshot }) {
         <table>
           <thead><tr><th>Name</th><th>What it does</th><th>Values</th></tr></thead>
           <tbody>
-            <tr><td><code>max_blocks</code></td><td>The longest answer you are willing to pay for. It sets the deposit.</td><td>1 to {provider.max_blocks}</td></tr>
+            <tr><td><code>max_blocks</code></td><td>In a quote, the blocks that the deposit pays for. In a question, the longest answer you want.</td><td>1 to {provider.max_channel_blocks} in a quote, 1 to {provider.max_blocks} in a question</td></tr>
             <tr><td><code>seconds</code></td><td>Time until you can recover what was not used.</td><td>120 to 3600, default 900</td></tr>
             <tr><td><code>temperature</code></td><td>Low repeats the likely words, high varies more.</td><td>0 to 2, default 0.6</td></tr>
           </tbody>
@@ -409,7 +409,7 @@ function Api({ snapshot: { provider } }: { snapshot: Snapshot }) {
   const requests = [
     ["See the models and prices", `curl ${base}/provider`],
     ["Ask for a quote", post("/quotes", `{"model":"${provider.models[0]!.id}","max_blocks":4}`)],
-    ["Ask the question, after opening the channel on Stellar", post("/answers/ANCHOR", `{"quote":QUOTE,"channel":"CHANNEL_ID","messages":[{"role":"user","content":"Why is the sky blue?"}]}`)],
+    ["Ask the question, after opening the channel on Stellar", post("/answers/ANCHOR", `{"quote":QUOTE,"channel":"CHANNEL_ID","number":1,"first_block":1,"max_blocks":4,"messages":[{"role":"user","content":"Why is the sky blue?"}],"signature":"SIGNATURE"}`)],
     ["Pay for a block and get its key", post("/answers/ANCHOR/vouchers", `{"blocks":1,"signature":"SIGNATURE"}`)],
     ["Read every channel event", `curl ${base}/channels`],
   ];

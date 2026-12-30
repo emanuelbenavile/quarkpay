@@ -3,6 +3,8 @@ import { useSyncExternalStore } from "react";
 /** What only the buyer's side can know about an answer. It stays in this browser. */
 export interface Run {
   channel: string;
+  /** Its number, when the channel has several. */
+  question?: number;
   model: string;
   at: number;
   /** From asking to the first locked block. */
@@ -28,9 +30,9 @@ function load(): Run[] {
   }
 }
 
-/** Adds the run, or replaces the one of the same channel. */
+/** Adds the run, or replaces the one of the same question. */
 export function saveRun(run: Run): void {
-  runs = [run, ...runs.filter(({ channel }) => channel !== run.channel)].slice(0, NEWEST);
+  runs = [run, ...runs.filter(({ channel, question }) => channel !== run.channel || question !== run.question)].slice(0, NEWEST);
   try {
     localStorage.setItem(KEY, JSON.stringify(runs));
   } catch {

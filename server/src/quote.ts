@@ -1,5 +1,5 @@
 import { anchorOf } from "../../protocol/keychain.ts";
-import { MAX_BLOCKS, models } from "./models.ts";
+import { MAX_CHANNEL_BLOCKS, models } from "./models.ts";
 
 /** Everything a price depends on. Changing any field leads to another anchor. */
 export interface Quote {
@@ -7,6 +7,7 @@ export interface Quote {
   id: string;
   model: string;
   price_per_block: string;
+  /** Of the whole channel. */
   max_blocks: number;
   /** Unix time in seconds. The channel must use this same deadline. */
   deadline: number;
@@ -17,7 +18,7 @@ const MAX_SECONDS = 3_600;
 
 export function newQuote(model: unknown, maxBlocks: unknown, seconds: unknown = 900): Quote | undefined {
   const price = models.find(({ id }) => id === model)?.price_per_block;
-  if (price === undefined || !isBetween(maxBlocks, 1, MAX_BLOCKS)) return undefined;
+  if (price === undefined || !isBetween(maxBlocks, 1, MAX_CHANNEL_BLOCKS)) return undefined;
   if (!isBetween(seconds, MIN_SECONDS, MAX_SECONDS)) return undefined;
   return {
     id: crypto.randomUUID().replaceAll("-", ""),
@@ -49,7 +50,7 @@ export function parseQuote(value: unknown): Quote | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const { id, model, price_per_block, max_blocks, deadline } = value as Record<string, unknown>;
   if (typeof id !== "string" || typeof model !== "string" || typeof price_per_block !== "string") return undefined;
-  if (!isBetween(max_blocks, 1, MAX_BLOCKS) || !isBetween(deadline, 1, Number.MAX_SAFE_INTEGER)) return undefined;
+  if (!isBetween(max_blocks, 1, MAX_CHANNEL_BLOCKS) || !isBetween(deadline, 1, Number.MAX_SAFE_INTEGER)) return undefined;
   return { id, model, price_per_block, max_blocks, deadline };
 }
 
