@@ -1,9 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
-import { verify } from "@stellar/stellar-sdk";
 import { sealBlock } from "../../protocol/block.ts";
 import { type Channel, ContractError } from "../../protocol/channel.ts";
 import { toHex } from "../../protocol/hex.ts";
 import { anchorOf, keyOf } from "../../protocol/keychain.ts";
+import { contractAccepts } from "../../protocol/signature.ts";
 import { voucherMessage } from "../../protocol/voucher.ts";
 import { isQuotaError, QUOTA_USED_UP } from "./free-quota.ts";
 import { answerInBlocks, type Message } from "./models.ts";
@@ -99,7 +99,10 @@ export class Answer extends DurableObject<Env> {
     if (blocks > this.#written()) return { error: "that block is not written yet", status: 409 };
     if (Date.now() > sale.quote.deadline * 1_000 - MARGIN_MS) return { error: "too close to the deadline", status: 409 };
     const message = voucherMessage(this.env.NETWORK_PASSPHRASE, contractId, sale.channel, blocks);
-    if (!verify(message, signature, sale.sessionKey)) return { error: "the voucher is not valid", status: 422 };
+    // A signature that the contract rejects is never paid, so it never gets a key.
+    if (!(await contractAccepts(message, signature, sale.sessionKey))) {
+      return { error: "the voucher is not valid", status: 422 };
+    }
 
     const lastKey = await lastKeyOf(this.env, sale.quote);
     if (blocks > (this.#store.get<Voucher>("voucher")?.blocks ?? 0)) {
