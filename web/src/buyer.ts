@@ -10,10 +10,16 @@ import { Rejected } from "./errors.ts";
 import { call, PASSPHRASE, pause, read, type Sent, type Wallet } from "./network.ts";
 
 export interface Block {
+  /** Its place in the channel, which is also how many blocks its voucher pays for. */
+  number: number;
   /** What the AI sent: the text, locked. */
   sealed: string;
   /** Empty until its key arrives. */
   text?: string;
+  /** The voucher signed for it. */
+  signature?: string;
+  /** What the AI gave for the voucher, once it passed the check. */
+  key?: string;
 }
 
 export interface Purchase {
@@ -22,6 +28,8 @@ export interface Purchase {
   /** The channel was already open, so this answer sent no transaction. */
   reused?: boolean;
   openTx?: string;
+  /** The deposit still needs the signature of the wallet. This asks for it again. */
+  sign?: () => void;
   price: bigint;
   /** Most blocks this answer can have. */
   maxBlocks: number;
@@ -211,7 +219,7 @@ function drop(channels: OpenChannel[], channel: OpenChannel): void {
   if (index >= 0) channels.splice(index, 1);
 }
 
-async function openChannel(request: Request, price: string, change: (part: Partial<Purchase>) => void): Promise<OpenChannel> {
+async function openChannel(request: Request, price: string, stop: AbortSignal, change: (part: Partial<Purchase>) => void): Promise<OpenChannel> {
   const { wallet, provider, server = "", model, maxBlocks, seconds } = request;
   const channelBlocks = Math.max(maxBlocks, Math.min(request.channelBlocks ?? maxBlocks, provider.max_channel_blocks));
   change({ stage: "quoting" });
@@ -241,11 +249,15 @@ async function openChannel(request: Request, price: string, change: (part: Parti
     deadline: BigInt(quote.deadline),
   };
   await request.prepare?.(terms.price_per_block * BigInt(channelBlocks));
-  change({ stage: "opening", deadline: quote.deadline });
+  change({ stage: "opening", deadline: quote.deadline, channelBlocks });
   let openTx: string | undefined;
-  const opened = await call(wallet, calls.open(provider.contract, terms), (hash) => {
-    openTx = hash;
-    change({ openTx });
+  const opened = await call(wallet, calls.open(provider.contract, terms), {
+    stop,
+    onSign: (sign) => change({ sign }),
+    onHash: (hash) => {
+      openTx = hash;
+      change({ openTx });
+    },
   });
   return {
     id: new Uint8Array(opened.value as Uint8Array), buyer: wallet.address, contract: provider.contract, server, model, quote, anchor,
@@ -273,13 +285,14 @@ export async function buy(
   };
 
   /** Pays for a block and opens it. With `last`, the provider writes nothing else of that answer. */
-  const open = async (channel: OpenChannel, block: number, sealed: string, last = false): Promise<string> => {
+  const open = async (channel: OpenChannel, block: number, sealed: string, last = false, tell?: (part: Partial<Block>) => void): Promise<string> => {
     const { id, quote, session, anchor } = channel;
     const signature = toHex(signVoucher(session, PASSPHRASE, provider.contract, id, block));
     if (block > channel.signed) {
       channel.signed = block;
       change({ signed: purchase.signed + 1 });
     }
+    tell?.({ signature });
     const ask = () => post(
       `${server}/answers/${toHex(anchor)}/vouchers`, { blocks: block, signature, last }, KEY_MS,
       async (response) => fromHex(((await response.json()) as { key?: string }).key, 32),
@@ -309,6 +322,7 @@ export async function buy(
     channel.opened = block;
     delete channel.unpaid;
     change({ channelOpened: block });
+    tell?.({ key: toHex(key!) });
     try {
       return await openBlock(key!, anchor, block, fromHex(sealed, sealed.length / 2)!);
     } catch (error) {
@@ -355,7 +369,7 @@ export async function buy(
     while (!answer) {
       const reused = channel !== undefined;
       if (!channel) {
-        channel = await openChannel(request, price, change);
+        channel = await openChannel(request, price, stop, change);
         channels.push(channel);
       }
       const { quote, openTx, opened } = channel;
@@ -412,7 +426,7 @@ export async function buy(
           }
           change({
             firstBlockMs: purchase.firstBlockMs ?? performance.now() - asked,
-            blocks: [...purchase.blocks, { sealed }],
+            blocks: [...purchase.blocks, { number: block, sealed }],
           });
           unsettled++;
           listen();
@@ -422,11 +436,12 @@ export async function buy(
               return;
             }
             const started = performance.now();
-            const text = await open(current, block, sealed);
+            const update = (part: Partial<Block>) => purchase.blocks.map((one, position) => (position === index ? { ...one, ...part } : one));
+            const text = await open(current, block, sealed, false, (part) => change({ blocks: update(part) }));
             change({
               opened: index + 1,
               keyMs: [...purchase.keyMs, performance.now() - started],
-              blocks: purchase.blocks.map((one, position) => (position === index ? { ...one, text } : one)),
+              blocks: update({ text }),
             });
           }).catch((error: unknown) => {
             failure ??= error;
@@ -449,7 +464,9 @@ export async function buy(
     if (!ended && !stop.aborted) throw new Error("The AI stopped before finishing");
     change({ stage: "finished", stopped: purchase.opened < purchase.blocks.length || (stop.aborted && !ended) });
   } catch (error) {
-    change({ stage: "failed", searching: false, error });
+    // Cancelled before the deposit was signed: nothing went wrong and nothing was sent.
+    const cancelled = purchase.stage === "opening" && stop.aborted && error === stop.reason;
+    change({ stage: "failed", searching: false, error: cancelled ? undefined : error });
   } finally {
     if (channel) channel.busy = false;
   }

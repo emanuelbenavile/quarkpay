@@ -128,6 +128,9 @@ export function modelOf(channel: Channel, provider: Provider): Model | undefined
 
 export const sum = <T,>(items: T[], value: (item: T) => bigint) => items.reduce((total, item) => total + value(item), 0n);
 
+/** The transaction that collected a block. Vouchers add up, so one collects every block before it too. */
+export const claimTxOf = (channel: Channel | undefined, block: number) => channel?.claims.find(({ blocks }) => blocks >= block)?.tx;
+
 export const blocksOf = ({ claims }: Channel) => claims.reduce((most, { blocks }) => Math.max(most, blocks), 0);
 
 /** Amounts have 7 decimals. Small ones keep the digits that make them different from zero. */

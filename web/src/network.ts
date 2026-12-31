@@ -1,12 +1,13 @@
 import {
   Account, Asset, BASE_FEE, Keypair, Networks, Operation, rpc, scValToNative, TransactionBuilder, xdr,
 } from "@stellar/stellar-sdk";
+import { toHex } from "../../protocol/hex.ts";
 import { Rejected } from "./errors.ts";
 
 export const PASSPHRASE = Networks.TESTNET;
 export const USDC = new Asset("USDC", "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5");
 
-const server = new rpc.Server("https://soroban-testnet.stellar.org");
+const server = new rpc.Server("https://soroban-testnet.stellar.org", { timeout: 30_000 });
 const FEE = String(Number(BASE_FEE) * 100);
 const SECONDS = 180;
 
@@ -18,6 +19,14 @@ export interface Wallet {
 }
 
 export interface Sent { tx: string; value: unknown }
+
+export interface Watch {
+  onHash?: (tx: string) => void;
+  /** Gets a way to ask the wallet again while the signature is missing, and nothing once it is there. */
+  onSign?: (again?: () => void) => void;
+  /** Cancels while the signature is missing. After that the transaction is on its way. */
+  stop?: AbortSignal;
+}
 
 export const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
@@ -76,11 +85,29 @@ async function accountOf(address: string): Promise<Account> {
 }
 
 /**
+ * A browser can block the window of a wallet, and then the wallet never answers. Asking
+ * again from a click opens it. Only the last request can fail; any of them can sign.
+ */
+function signature(wallet: Wallet, text: string, { onSign, stop }: Watch): Promise<string> {
+  return new Promise<string>((done, fail) => {
+    stop?.throwIfAborted();
+    stop?.addEventListener("abort", () => fail(stop.reason), { once: true });
+    let last = 0;
+    const ask = () => {
+      const mine = ++last;
+      wallet.sign(text).then(done, (error: unknown) => { if (mine === last) fail(error); });
+    };
+    onSign?.(ask);
+    ask();
+  }).finally(() => onSign?.());
+}
+
+/**
  * Takes only the signature from what the wallet returns. Some wallets ignore the
  * account or the network they are asked for, so it is checked before sending.
  */
-async function signedBy(wallet: Wallet, transaction: ReturnType<typeof draft>) {
-  const { signatures } = TransactionBuilder.fromXDR(await wallet.sign(transaction.toXDR()), PASSPHRASE);
+async function signedBy(wallet: Wallet, transaction: ReturnType<typeof draft>, watch: Watch) {
+  const { signatures } = TransactionBuilder.fromXDR(await signature(wallet, transaction.toXDR(), watch), PASSPHRASE);
   const key = Keypair.fromPublicKey(wallet.address);
   const own = signatures.find(({ signature }) => key.verify(transaction.hash(), signature.value));
   if (!own) throw new Error("The wallet signed with another account or for another network. Choose the account you connected, on Testnet, and try again.");
@@ -89,20 +116,23 @@ async function signedBy(wallet: Wallet, transaction: ReturnType<typeof draft>) {
 }
 
 async function submit(
-  wallet: Wallet, transaction: ReturnType<typeof draft>, cosigners: Keypair[], onHash?: (tx: string) => void,
+  wallet: Wallet, transaction: ReturnType<typeof draft>, cosigners: Keypair[], watch: Watch = {},
 ): Promise<Sent> {
-  const signed = await signedBy(wallet, transaction);
+  const signed = await signedBy(wallet, transaction, watch);
   if (cosigners.length) signed.sign(...cosigners);
-  let sent = await server.sendTransaction(signed);
+  watch.stop?.throwIfAborted();
+  // Without an answer it may have arrived anyway, so it counts as sent and the network decides.
+  const send = () => server.sendTransaction(signed).catch(() => ({ status: "PENDING" as const, hash: toHex(signed.hash()) }));
+  let sent = await send();
   for (let tries = 0; sent.status === "TRY_AGAIN_LATER" && tries < 5; tries++) {
     await pause(2_000);
-    sent = await server.sendTransaction(signed);
+    sent = await send();
   }
   if (sent.status !== "PENDING" && sent.status !== "DUPLICATE") {
     sequences.delete(wallet.address);
     throw new Rejected(`Stellar did not take the transaction (${sent.status})`);
   }
-  onHash?.(sent.hash);
+  watch.onHash?.(sent.hash);
   sequences.set(wallet.address, BigInt(signed.sequence));
   // Until it expires it can still enter a ledger, and by then "not found" is final.
   const left = Number(signed.timeBounds!.maxTime) - Date.now() / 1_000 + 10;
@@ -115,11 +145,11 @@ async function submit(
 }
 
 /** Signs and sends one contract call, and waits until it is in a ledger. */
-export function call(wallet: Wallet, operation: xdr.Operation, onHash?: (tx: string) => void): Promise<Sent> {
+export function call(wallet: Wallet, operation: xdr.Operation, watch?: Watch): Promise<Sent> {
   return inOrder(wallet.address, async () => {
     const result = await simulate(wallet.address, operation);
     const account = await accountOf(wallet.address);
-    return submit(wallet, rpc.assembleTransaction(draft(account, [operation]), result).build(), [], onHash);
+    return submit(wallet, rpc.assembleTransaction(draft(account, [operation]), result).build(), [], watch);
   });
 }
 

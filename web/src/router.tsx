@@ -18,9 +18,9 @@ export function usePath(): string {
   );
 }
 
-/** Goes to the section in the address. It does not exist yet when the browser looks for it. */
-export function useSection(): void {
-  useEffect(() => { document.getElementById(location.hash.slice(1))?.scrollIntoView(); }, []);
+/** Goes to the section in the address. It does not exist yet when the browser looks for it, and it moves when `loaded` changes. */
+export function useSection(loaded?: boolean): void {
+  useEffect(() => { document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: "instant" }); }, [loaded]);
 }
 
 export function Link({ href, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) {

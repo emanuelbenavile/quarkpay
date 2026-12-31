@@ -30,8 +30,8 @@ export const TEXTS: Record<Lang, Copy> = {
       { title: "Recuperas lo que no usaste", text: "Pagaste 0,03 USDC. Los otros 0,02 vuelven a ti cuando vence el plazo." },
     ],
     story: {
-      scene: "Preguntas por qué el cielo es azul. Cinco monedas de 0,01 USDC entran al contrato. Tres se vuelven llaves y cada una abre un bloque de la respuesta. Los bloques forman la Q de QuarkPay y las dos monedas que no usaste vuelven a ti.",
-      question: "¿Por qué el cielo es azul?", words: ["La luz azul", "se dispersa", "en el aire"],
+      scene: "Preguntas por qué pagar por partes. Cinco monedas de 0,01 USDC entran al contrato. Tres se vuelven llaves y cada una abre un bloque de la respuesta. Los bloques forman la Q de QuarkPay y las dos monedas que no usaste vuelven a ti.",
+      question: "¿Por qué pagar por partes?", words: ["Solo arriesgas", "la parte", "que sigue"],
       contract: "El contrato", held: "Guardado", spent: "Gastado", paid: "Pagaste", back: "Vuelven",
     },
     benefits: [
@@ -72,8 +72,8 @@ export const TEXTS: Record<Lang, Copy> = {
       { title: "Get back what you didn’t use", text: "You paid 0.03 USDC. The other 0.02 comes back to you once the deadline passes." },
     ],
     story: {
-      scene: "You ask why the sky is blue. Five coins of 0.01 USDC go into the contract. Three turn into keys, and each one opens a block of the answer. The blocks form the QuarkPay Q and the two coins you didn’t use come back to you.",
-      question: "Why is the sky blue?", words: ["Blue light", "scatters", "in the air"],
+      scene: "You ask why to pay part by part. Five coins of 0.01 USDC go into the contract. Three turn into keys, and each one opens a block of the answer. The blocks form the QuarkPay Q and the two coins you didn’t use come back to you.",
+      question: "Why pay part by part?", words: ["You only risk", "the next", "part"],
       contract: "The contract", held: "Held", spent: "Spent", paid: "You paid", back: "Back to you",
     },
     benefits: [
@@ -114,8 +114,8 @@ export const TEXTS: Record<Lang, Copy> = {
       { title: "Recupera o que não usou", text: "Você pagou 0,03 USDC. Os outros 0,02 voltam para você quando o prazo vence." },
     ],
     story: {
-      scene: "Você pergunta por que o céu é azul. Cinco moedas de 0,01 USDC entram no contrato. Três viram chaves e cada uma abre um bloco da resposta. Os blocos formam o Q da QuarkPay e as duas moedas que você não usou voltam para você.",
-      question: "Por que o céu é azul?", words: ["A luz azul", "se espalha", "no ar"],
+      scene: "Você pergunta por que pagar por partes. Cinco moedas de 0,01 USDC entram no contrato. Três viram chaves e cada uma abre um bloco da resposta. Os blocos formam o Q da QuarkPay e as duas moedas que você não usou voltam para você.",
+      question: "Por que pagar por partes?", words: ["Você só arrisca", "a próxima", "parte"],
       contract: "O contrato", held: "Guardado", spent: "Gasto", paid: "Você pagou", back: "Voltam",
     },
     benefits: [

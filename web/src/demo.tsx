@@ -7,6 +7,7 @@ import { CHEATS, runCheat, type Cheat, type Event } from "./cheats.ts";
 import { useLang, type Lang } from "./copy.ts";
 import { type Channel, getJson, links, type Provider, short, useSnapshot } from "./data.ts";
 import { explain } from "./errors.ts";
+import { useSection } from "./router.tsx";
 import { TakeBack } from "./takeback.tsx";
 
 type Words = { name: string; how: string; why: string };
@@ -134,6 +135,8 @@ function Deposits({ accounts, provider, lang, current }: {
 }) {
   const t = TEXT[lang];
   const { snapshot } = useSnapshot();
+  // They load late and above the cheats, so whoever came for the cheats has to be taken there again.
+  useSection(snapshot !== undefined);
   // A row stays after its money is back, so the visitor can open the transaction.
   const [taken, setTaken] = useState<string[]>([]);
   const mine = snapshot?.channels.filter((channel) => (
@@ -173,6 +176,7 @@ function Cheats({ accounts, provider, lang }: { accounts: TestAccounts; provider
   const [events, setEvents] = useState<Event[]>([]);
   const [status, setStatus] = useState<"idle" | "running" | "done" | "failed">("idle");
   const [error, setError] = useState<unknown>();
+  useSection();
 
   const pick = (next: Cheat) => { setCheat(next); setEvents([]); setStatus("idle"); };
   const run = async () => {
@@ -189,7 +193,7 @@ function Cheats({ accounts, provider, lang }: { accounts: TestAccounts; provider
   const { name, how, why } = t.cheats[cheat];
 
   return (
-    <section className="sheet">
+    <section className="sheet" id="steal">
       <h2>{t.steal}</h2>
       <p className="lead">{t.stealIntro}</p>
       <div className="cheats">
