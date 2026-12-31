@@ -11,6 +11,8 @@ const LENGTHS = [2, 4, 8];
 /** One deposit for several questions: five of the longest answers, or 15 minutes. */
 const CHANNEL_BLOCKS = 40;
 const CHANNEL_SECONDS = 900;
+/** How long the page waits for a key before it lets the visitor go on. The search does not stop. */
+const KEY_WAIT_MS = 30_000;
 
 const TEXT = {
   en: {
@@ -18,7 +20,7 @@ const TEXT = {
     model: "Model", perBlock: "per block", length: "Longest answer", tokens: (n: number) => `${n} tokens`, temperature: "Temperature",
     ask: "Pay and ask", stop: "Stop", again: "Ask again", most: (usdc: string) => `You deposit ${usdc} USDC for several questions during ${CHANNEL_SECONDS / 60} minutes. What you do not use comes back.`, same: (usdc: string) => `Your deposit still has ${usdc} USDC, so this question does not open another one.`, missing: (usdc: string) => `This deposit needs ${usdc} USDC and your account has less. Get test money first.`,
     quoting: "Getting a price", opening: "Depositing on Stellar", thinking: "Deposit ready. The AI is writing", answering: "Each part opens when it is paid",
-    searching: "The AI kept a key. Looking for it on Stellar", finished: "Answer complete", stopped: "Stopped. The rest was not paid", failed: "The answer did not finish. What did not arrive was not paid", unsent: "Your question was not sent and nothing was paid",
+    searching: "The AI kept a key. Looking for it on Stellar", late: (usdc: string) => `The AI is taking too long to give a key. At most this part is at risk: ${usdc} USDC. The page keeps looking for the key on Stellar, and you can ask something else.`, finished: "Answer complete", stopped: "Stopped. The rest was not paid", failed: "The answer did not finish. What did not arrive was not paid", unsent: "Your question was not sent and nothing was paid",
     answer: "Answer", receipt: "Receipt", deposit: "Deposit", paid: "Spent", back: "Available", returned: "Back in your account",
     blocks: (n: number, max: number) => `This answer: ${n} of ${max} blocks`, carried: "And the block that was on its way when you stopped the one before", reused: "The same one of your last question", see: "See it on Stellar", collecting: "The AI collects everything in one transaction after two minutes without payments",
     collected: "Collected in one transaction", from: (time: string) => `What is left is yours again in ${time}`, recover: "Take it back", recovering: "Taking it back",
@@ -30,7 +32,7 @@ const TEXT = {
     model: "Modelo", perBlock: "por bloque", length: "Respuesta más larga", tokens: (n: number) => `${n} tokens`, temperature: "Temperatura",
     ask: "Pagar y preguntar", stop: "Parar", again: "Preguntar de nuevo", most: (usdc: string) => `Depositas ${usdc} USDC para varias preguntas durante ${CHANNEL_SECONDS / 60} minutos. Lo que no uses vuelve a ti.`, same: (usdc: string) => `Tu depósito todavía tiene ${usdc} USDC, así que esta pregunta no abre otro.`, missing: (usdc: string) => `Este depósito necesita ${usdc} USDC y tu cuenta tiene menos. Consigue dinero de prueba primero.`,
     quoting: "Pidiendo el precio", opening: "Depositando en Stellar", thinking: "Depósito listo. La IA está escribiendo", answering: "Cada parte se abre cuando se paga",
-    searching: "La IA se guardó una llave. Buscándola en Stellar", finished: "Respuesta completa", stopped: "Detenida. El resto no se pagó", failed: "La respuesta no terminó. Lo que no llegó no se pagó", unsent: "Tu pregunta no se envió y no se pagó nada",
+    searching: "La IA se guardó una llave. Buscándola en Stellar", late: (usdc: string) => `La IA está tardando en entregar una llave. Como máximo está en riesgo esta parte: ${usdc} USDC. La página sigue buscando la llave en Stellar, y puedes preguntar otra cosa.`, finished: "Respuesta completa", stopped: "Detenida. El resto no se pagó", failed: "La respuesta no terminó. Lo que no llegó no se pagó", unsent: "Tu pregunta no se envió y no se pagó nada",
     answer: "Respuesta", receipt: "Recibo", deposit: "Depósito", paid: "Gastado", back: "Disponible", returned: "De vuelta en tu cuenta",
     blocks: (n: number, max: number) => `Esta respuesta: ${n} de ${max} bloques`, carried: "Y el bloque que venía en camino cuando detuviste la anterior", reused: "El mismo de tu última pregunta", see: "Verlo en Stellar", collecting: "La IA cobra todo con una sola transacción tras dos minutos sin pagos",
     collected: "Cobrado con una sola transacción", from: (time: string) => `Lo que sobre vuelve a ser tuyo en ${time}`, recover: "Recuperar", recovering: "Recuperando",
@@ -42,7 +44,7 @@ const TEXT = {
     model: "Modelo", perBlock: "por bloco", length: "Resposta mais longa", tokens: (n: number) => `${n} tokens`, temperature: "Temperatura",
     ask: "Pagar e perguntar", stop: "Parar", again: "Perguntar de novo", most: (usdc: string) => `Você deposita ${usdc} USDC para várias perguntas durante ${CHANNEL_SECONDS / 60} minutos. O que não usar volta para você.`, same: (usdc: string) => `Seu depósito ainda tem ${usdc} USDC, então esta pergunta não abre outro.`, missing: (usdc: string) => `Este depósito precisa de ${usdc} USDC e sua conta tem menos. Pegue dinheiro de teste primeiro.`,
     quoting: "Pedindo o preço", opening: "Depositando na Stellar", thinking: "Depósito pronto. A IA está escrevendo", answering: "Cada parte se abre quando é paga",
-    searching: "A IA guardou uma chave. Procurando na Stellar", finished: "Resposta completa", stopped: "Interrompida. O resto não foi pago", failed: "A resposta não terminou. O que não chegou não foi pago", unsent: "Sua pergunta não foi enviada e nada foi pago",
+    searching: "A IA guardou uma chave. Procurando na Stellar", late: (usdc: string) => `A IA está demorando para entregar uma chave. No máximo esta parte está em risco: ${usdc} USDC. A página continua procurando a chave na Stellar, e você pode perguntar outra coisa.`, finished: "Resposta completa", stopped: "Interrompida. O resto não foi pago", failed: "A resposta não terminou. O que não chegou não foi pago", unsent: "Sua pergunta não foi enviada e nada foi pago",
     answer: "Resposta", receipt: "Recibo", deposit: "Depósito", paid: "Gasto", back: "Disponível", returned: "De volta na sua conta",
     blocks: (n: number, max: number) => `Esta resposta: ${n} de ${max} blocos`, carried: "E o bloco que estava a caminho quando você parou a anterior", reused: "O mesmo da sua última pergunta", see: "Ver na Stellar", collecting: "A IA cobra tudo em uma só transação depois de dois minutos sem pagamentos",
     collected: "Cobrado em uma só transação", from: (time: string) => `O que sobrar volta a ser seu em ${time}`, recover: "Recuperar", recovering: "Recuperando",
@@ -120,7 +122,9 @@ export function Ask({ wallet, provider, lang, parameters = false, balance, onMov
   const stop = useRef<AbortController>(undefined);
   const channels = useRef<OpenChannel[]>([]);
   const [asked, setAsked] = useState(0);
-  const busy = purchase !== undefined && purchase.stage !== "finished" && purchase.stage !== "failed";
+  const [waited, setWaited] = useState(false);
+  const late = waited && purchase?.searching === true;
+  const busy = purchase !== undefined && purchase.stage !== "finished" && purchase.stage !== "failed" && !late;
   const chosen = provider.models.find(({ id }) => id === model)!;
   const price = BigInt(chosen.price_per_block);
   const open = findChannel(channels.current, { wallet, provider, model, maxBlocks });
@@ -131,6 +135,12 @@ export function Ask({ wallet, provider, lang, parameters = false, balance, onMov
   const missing = !open && affordable < maxBlocks;
 
   useEffect(() => () => stop.current?.abort(), []);
+  useEffect(() => {
+    setWaited(false);
+    if (!purchase?.searching) return;
+    const timer = setTimeout(() => setWaited(true), KEY_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [purchase?.searching, asked]);
   useEffect(() => { onOpen?.(purchase?.channel); }, [purchase?.channel, onOpen]);
   useEffect(() => { if (purchase?.channel) onMoved?.(); }, [purchase?.channel, onMoved]);
 
@@ -138,7 +148,10 @@ export function Ask({ wallet, provider, lang, parameters = false, balance, onMov
     event.preventDefault();
     const content = question.trim();
     if (!content || busy || missing) return;
-    stop.current = new AbortController();
+    // An answer that still waits for a key pays for nothing after it, and leaves the screen.
+    stop.current?.abort();
+    const mine = new AbortController();
+    stop.current = mine;
     setAsked(asked + 1);
     const words = Math.round(maxBlocks * provider.tokens_per_block * 0.55);
     let last: Purchase | undefined;
@@ -146,7 +159,10 @@ export function Ask({ wallet, provider, lang, parameters = false, balance, onMov
       wallet, provider, model, maxBlocks, channelBlocks, seconds: CHANNEL_SECONDS,
       messages: [{ role: "system", content: `${t.system} Use at most ${words} words.` }, { role: "user", content }],
       ...(parameters && { temperature }),
-    }, stop.current.signal, (next) => { last = next; setPurchase(next); }, channels.current);
+    }, mine.signal, (next) => {
+      last = next;
+      if (stop.current === mine) setPurchase(next);
+    }, channels.current);
     if (last?.channel) {
       saveRun({ channel: last.channel, question: last.question, model, at: Math.floor(Date.now() / 1_000), firstBlockMs: last.firstBlockMs, keyMs: last.keyMs });
     }
@@ -196,12 +212,12 @@ export function Ask({ wallet, provider, lang, parameters = false, balance, onMov
           <p className="note">{available !== undefined ? t.same(usdc(available, lang)) : (missing && !busy ? t.missing : t.most)(usdc(price * BigInt(channelBlocks), lang))}</p>
         </div>
       </form>
-      {purchase && <Result key={asked} {...{ purchase, wallet, provider, lang, onMoved }} />}
+      {purchase && <Result key={asked} {...{ purchase, late, wallet, provider, lang, onMoved }} />}
     </div>
   );
 }
 
-function Result({ purchase, wallet, provider, lang, onMoved }: { purchase: Purchase } & Pick<AskProps, "wallet" | "provider" | "lang" | "onMoved">) {
+function Result({ purchase, late, wallet, provider, lang, onMoved }: { purchase: Purchase; late: boolean } & Pick<AskProps, "wallet" | "provider" | "lang" | "onMoved">) {
   const t = TEXT[lang];
   const { stage, channel, opened, blocks, maxBlocks, price, channelBlocks = 0, channelOpened = 0 } = purchase;
   const over = stage === "finished" || stage === "failed";
@@ -209,7 +225,7 @@ function Result({ purchase, wallet, provider, lang, onMoved }: { purchase: Purch
   const deposit = price * BigInt(channelBlocks);
   const paid = price * BigInt(channelOpened);
   const left = deposit - paid;
-  const wait = useCountdown(over && channel && left > 0n ? purchase.deadline : undefined);
+  const wait = useCountdown((over || late) && channel && left > 0n ? purchase.deadline : undefined);
   const [back, setBack] = useState<{ tx?: string; busy?: boolean; error?: string }>({});
   const [useful, setUseful] = useState<boolean>();
 
@@ -238,6 +254,7 @@ function Result({ purchase, wallet, provider, lang, onMoved }: { purchase: Purch
       <section aria-label={t.answer}>
         <p className="progress" role="status" data-busy={!over || undefined}>{state}</p>
         {purchase.error !== undefined && <p className="notice" role="alert">{explain(purchase.error, lang)}</p>}
+        {late && <p className="notice" role="alert">{t.late(usdc(price, lang))}</p>}
         <div className="answer">
           {blocks.map(({ sealed, text }, index) => (text === undefined
             ? <code key={index} className="locked" aria-hidden="true">{sealed.slice(0, 280)}</code>
@@ -268,7 +285,7 @@ function Result({ purchase, wallet, provider, lang, onMoved }: { purchase: Purch
           <div>
             <dt>{back.tx ? t.returned : t.back}</dt><dd>{usdc(left, lang)} USDC</dd>
             {over && left === 0n && <dd>{t.nothing}</dd>}
-            {over && channel && left > 0n && !back.tx && (wait > 0
+            {(over || late) && channel && left > 0n && !back.tx && (wait > 0
               ? <dd>{t.from(clock(wait))}</dd>
               : <dd><button type="button" className="quiet" disabled={back.busy} onClick={takeBack}>{back.busy ? t.recovering : t.recover}</button></dd>)}
             {back.tx && <dd><a href={links.tx(back.tx)} target="_blank" rel="noreferrer">{t.see}</a></dd>}

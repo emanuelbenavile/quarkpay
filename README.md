@@ -155,12 +155,15 @@ The program opens the channel, checks each key, signs a voucher per block and gi
 | Option | What it does |
 |---|---|
 | `--cap 0.5` | The most USDC this run can spend. Default: 1. When it is reached, requests get a 429 and nothing is signed |
+| `--max-price 0.01` | The most USDC to pay per block. A model that costs more gets a 402 and nothing is signed. Without it, the program prints the old and the new price when one goes up, and keeps paying within `--cap` |
 | `--model <id>` | Answers every request with this model, for apps where you cannot change the name |
 | `--port 4020` | Port on your machine |
 | `--server <url>` | Another provider |
 
 - **If a block does not open,** your app gets an error and nothing more is signed. At most one block is at risk.
 - **One deposit pays for several requests.** It covers up to 40 blocks during 15 minutes, and never more than what is left of the cap. A request opens another channel if the model or the price changed, if the blocks or the time run out, or if the first one is still answering.
+- **The deposit is locked only for the time asked.** If the quote has another deadline, nothing is deposited.
+- **A silent provider does not hold your app.** It has 30 seconds to start an answer, about 40 to give a key and 60 between blocks. After that your app gets an error.
 - **What you do not use comes back on its own** when the deposit expires. If the program was closed, it does it the next time it starts.
 - **`max_tokens` becomes blocks** of up to 100 tokens, at most 20 per answer.
 - **Not supported:** tools, images, audio, `n` above 1, `stop`, `logprobs` and JSON mode. Those requests get a 400 before any payment.
