@@ -55,6 +55,22 @@ export const { buy, findChannel, recover } = (await load("../web/src/buyer.ts"))
 
 Object.assign(globalThis, { IdentityTransformStream: TransformStream });
 
+/** Encryption that has not ended. It runs outside of Node's own thread, for as long as that takes. */
+let encrypting = 0;
+for (const name of ["encrypt", "decrypt", "importKey", "deriveKey", "digest", "sign"] as const) {
+  const real = SubtleCrypto.prototype[name] as (...args: unknown[]) => Promise<unknown>;
+  Object.assign(SubtleCrypto.prototype, {
+    async [name](this: SubtleCrypto, ...args: unknown[]) {
+      encrypting++;
+      try {
+        return await real.apply(this, args);
+      } finally {
+        encrypting--;
+      }
+    },
+  });
+}
+
 export class World {
   now = 1_800_000_000_000;
   /** Every transaction, in order. */
@@ -98,7 +114,7 @@ export class World {
 
   /** Lets everything that is ready run. */
   async settle(): Promise<void> {
-    for (let turn = 0; turn < 40; turn++) await new Promise((done) => setImmediate(done));
+    for (let quiet = 0; quiet < 40; quiet = encrypting ? 0 : quiet + 1) await new Promise((done) => setImmediate(done));
   }
 
   /** Moves the clock and fires the alarms on the way. */
