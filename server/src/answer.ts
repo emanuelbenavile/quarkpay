@@ -1,12 +1,13 @@
 import { DurableObject } from "cloudflare:workers";
 import { verify } from "@stellar/stellar-sdk";
 import { sealBlock } from "../../protocol/block.ts";
-import { type Channel, ContractError } from "../../protocol/channel.ts";
+import type { Channel, Claim } from "../../protocol/channel.ts";
 import { toHex } from "../../protocol/hex.ts";
 import { anchorOf, keyOf } from "../../protocol/keychain.ts";
 import { contentHash, questionMessage } from "../../protocol/question.ts";
 import { contractAccepts } from "../../protocol/signature.ts";
 import { voucherMessage } from "../../protocol/voucher.ts";
+import { MARGIN_MS, SLOT_MS } from "./claim-queue.ts";
 import { isQuotaError, QUOTA_USED_UP } from "./free-quota.ts";
 import { answerInBlocks, type Message } from "./models.ts";
 import { lastKeyOf, type Quote } from "./quote.ts";
@@ -68,9 +69,10 @@ export type Refusal = {
 
 /** How long without payments before the provider collects what it has. */
 const QUIET_MS = 120_000;
-/** Time kept free before the deadline: a claim takes about 5 seconds, plus its turn. */
-const MARGIN_MS = 60_000;
-const RETRY_MS = 5_000;
+const NOT_STARTED = "this answer has not started";
+const TOO_LATE = "too close to the deadline";
+/** Not even an empty queue could collect by then. */
+const isTooLate = (deadline: number) => Date.now() > deadline * 1_000 - MARGIN_MS - SLOT_MS;
 
 /**
  * The answers of one channel, one after the other. There is an instance per anchor, so
@@ -80,14 +82,16 @@ const RETRY_MS = 5_000;
  * A block gets its number, is locked and is sent only when the one before it is paid.
  * So at most one block is waiting for payment, and no key ever opens two texts.
  *
- * It returns a key as soon as it has the voucher that pays for it, and collects the
- * newest voucher later, in a single transaction for all the answers since the last
- * one. The alarm does it even if nobody calls the server again.
+ * It returns a key as soon as it has the voucher that pays for it and a turn to collect
+ * it before the deadline. The queue takes the newest voucher later, in a single
+ * transaction for all the answers since the last one, even if nobody calls the server again.
  */
 export class Answer extends DurableObject<Env> {
   #store = this.ctx.storage.kv;
   #draft: Draft | undefined;
   #waiting: (() => void)[] = [];
+  /** How many times the queue ended the turn of this channel. */
+  #turns = 0;
 
   /** Starts the model once per question. The first one also checks on chain that the channel can pay. */
   async ask(order: Order): Promise<Refusal | undefined> {
@@ -121,7 +125,7 @@ export class Answer extends DurableObject<Env> {
       return same ? undefined : { error: "that number has another question", status: 409 };
     }
     if (asked && number < asked.number) return { error: "that question is old", status: 409 };
-    if (Date.now() > quote.deadline * 1_000 - MARGIN_MS) return { error: "too close to the deadline", status: 409 };
+    if (isTooLate(quote.deadline)) return { error: TOO_LATE, status: 409 };
     const written = this.#written();
     if (written > this.#paid()) {
       const sealed = this.#store.get<Uint8Array>(blockName(written))!;
@@ -141,7 +145,7 @@ export class Answer extends DurableObject<Env> {
     this.#draft = draft;
     this.#wake();
     void this.#write(order, draft);
-    await this.#schedule();
+    await this.ctx.storage.setAlarm(quote.deadline * 1_000);
     return undefined;
   }
 
@@ -154,77 +158,85 @@ export class Answer extends DurableObject<Env> {
   }
 
   /**
-   * Keeps the voucher first and only then gives the key it pays for. With `last`, the
-   * buyer wants nothing else of this answer.
+   * Reserves the turn to collect, keeps the voucher and only then gives the key it pays
+   * for. With `last`, the buyer wants nothing else of this answer.
    */
   async pay(blocks: number, signature: Uint8Array, last = false): Promise<Refusal | { key: string }> {
     const sale = this.#store.get<Sale>("sale");
-    if (!sale) return { error: "this answer has not started", status: 409 };
+    if (!sale) return { error: NOT_STARTED, status: 409 };
     if (blocks > this.#written()) return { error: "that block is not written yet", status: 409 };
-    if (Date.now() > sale.quote.deadline * 1_000 - MARGIN_MS) return { error: "too close to the deadline", status: 409 };
     const message = voucherMessage(this.env.NETWORK_PASSPHRASE, contractId, sale.channel, blocks);
     // A signature that the contract rejects is never paid, so it never gets a key.
     if (!(await contractAccepts(message, signature, sale.sessionKey))) {
       return { error: "the voucher is not valid", status: 422 };
     }
+    const key = toHex(keyOf(await lastKeyOf(this.env, sale.quote), sale.quote.max_blocks, blocks));
+    // Its key was already given, so sending it again needs no other turn and has no deadline.
+    if (blocks <= this.#paid()) return { key };
 
-    const lastKey = await lastKeyOf(this.env, sale.quote);
-    // A voucher is public once it is collected, so sending an old one again changes nothing.
+    const refusal = await this.#reserve(sale.quote);
+    if (refusal) return refusal;
+    // Nothing waits from here on, so the turn is still there. The same voucher may have come twice.
     if (blocks > this.#paid()) {
       this.#store.put<Voucher>("voucher", { blocks, signature, receivedAt: Date.now() });
       if (last) this.#end({ blocks: blocks + 1 - (this.#store.get<Asked>("asked")?.first ?? 1) });
       else void this.#seal();
-      await this.#schedule();
     }
-    return { key: toHex(keyOf(lastKey, sale.quote.max_blocks, blocks)) };
+    return { key };
   }
 
+  /**
+   * Makes sure that the queue has a turn for this channel. One turn is enough for every
+   * block paid until it comes. If it comes while this waits, the voucher was not there yet
+   * and needs another one.
+   */
+  async #reserve({ deadline }: Quote): Promise<Refusal | undefined> {
+    for (let tries = 0; tries < 4; tries++) {
+      if (!this.#store.get<Sale>("sale")) return { error: NOT_STARTED, status: 409 };
+      if (isTooLate(deadline)) return { error: TOO_LATE, status: 409 };
+      if (this.#store.get<boolean>("reserved")) return undefined;
+      const turns = this.#turns;
+      const queue = this.env.CLAIM_QUEUE.getByName("provider");
+      if (!(await queue.reserve(this.ctx.id.name!, deadline * 1_000, Date.now() + QUIET_MS))) break;
+      if (turns === this.#turns && this.#store.get<Sale>("sale")) this.#store.put("reserved", true);
+    }
+    return { error: "no time left to collect this payment before the deadline", status: 409 };
+  }
+
+  /**
+   * The queue calls this when the turn of this channel comes, and the turn is over unless
+   * the buyer is still paying and it can wait. Returns nothing if there is nothing to collect.
+   */
+  async takeVoucher(urgent: boolean): Promise<{ claim: Claim } | { later: number } | undefined> {
+    const sale = this.#store.get<Sale>("sale");
+    if (!sale) return undefined;
+    const voucher = this.#store.get<Voucher>("voucher");
+    const owed = voucher && voucher.blocks > (this.#store.get<number>("claimed") ?? 0);
+    if (owed && !urgent && Date.now() < voucher.receivedAt + QUIET_MS) return { later: voucher.receivedAt + QUIET_MS };
+    this.#turns++;
+    this.#store.delete("reserved");
+    if (!owed) return undefined;
+    const { blocks, signature } = voucher;
+    const key = keyOf(await lastKeyOf(this.env, sale.quote), sale.quote.max_blocks, blocks);
+    return { claim: { id: sale.channel, blocks, signature, key } };
+  }
+
+  /** The queue calls this when the payment is in a ledger. There is no hash if an earlier try had been paid. */
+  async claimed(blocks: number, hash?: string): Promise<void> {
+    this.#log("claimed", { blocks, hash });
+    if (this.#store.get<Sale>("sale")) this.#store.put("claimed", Math.max(blocks, this.#store.get<number>("claimed") ?? 0));
+  }
+
+  /** Deletes everything at the deadline. */
   override async alarm(): Promise<void> {
     const sale = this.#store.get<Sale>("sale");
     if (!sale) return;
-    const voucher = this.#store.get<Voucher>("voucher");
+    if (Date.now() < sale.quote.deadline * 1_000) return this.ctx.storage.setAlarm(sale.quote.deadline * 1_000);
     const claimed = this.#store.get<number>("claimed") ?? 0;
-    const owed = voucher && voucher.blocks > claimed;
-    if (Date.now() >= sale.quote.deadline * 1_000) {
-      if (owed) this.#log("lost", { voucher: voucher.blocks, claimed });
-      this.#draft = undefined;
-      await this.ctx.storage.deleteAll();
-      this.#wake();
-      return;
-    }
-    if (owed && Date.now() >= this.#collectAt(sale, voucher)) {
-      try {
-        await this.#collect(sale, voucher);
-      } catch (error) {
-        this.#log("claim failed, trying again", { error: String(error) });
-        await this.ctx.storage.setAlarm(Date.now() + RETRY_MS);
-        return;
-      }
-    }
-    await this.#schedule();
-  }
-
-  async #collect(sale: Sale, voucher: Voucher): Promise<void> {
-    const { blocks, signature } = voucher;
-    const key = keyOf(await lastKeyOf(this.env, sale.quote), sale.quote.max_blocks, blocks);
-    const outcome = await this.env.CLAIM_QUEUE.getByName("provider").claim({ id: sale.channel, blocks, signature, key });
-    // "Nothing to claim" means that an earlier try was paid and its reply got lost.
-    if ("error" in outcome && outcome.code !== ContractError.NothingToClaim) throw new Error(outcome.error);
-    this.#store.put("claimed", blocks);
-    this.#log("claimed", { blocks, hash: "hash" in outcome ? outcome.hash : undefined });
-  }
-
-  /** The next moment with something to do: collect, or delete everything at the deadline. */
-  async #schedule(): Promise<void> {
-    const sale = this.#store.get<Sale>("sale");
-    if (!sale) return;
-    const voucher = this.#store.get<Voucher>("voucher");
-    const owed = voucher && voucher.blocks > (this.#store.get<number>("claimed") ?? 0);
-    await this.ctx.storage.setAlarm(owed ? this.#collectAt(sale, voucher) : sale.quote.deadline * 1_000);
-  }
-
-  #collectAt(sale: Sale, voucher: Voucher): number {
-    return Math.min(voucher.receivedAt + QUIET_MS, sale.quote.deadline * 1_000 - MARGIN_MS);
+    if (this.#paid() > claimed) this.#log("lost", { voucher: this.#paid(), claimed });
+    this.#draft = undefined;
+    await this.ctx.storage.deleteAll();
+    this.#wake();
   }
 
   #problemWith({ terms, claimed_blocks }: Channel, quote: Quote, anchor: Uint8Array): string | undefined {
@@ -235,7 +247,7 @@ export class Answer extends DurableObject<Env> {
     if (terms.max_blocks !== quote.max_blocks) return "the channel has another number of blocks";
     if (terms.deadline !== BigInt(quote.deadline)) return "the channel has another deadline";
     if (claimed_blocks > 0) return "the channel was already used";
-    if (Date.now() > quote.deadline * 1_000 - MARGIN_MS) return "too close to the deadline";
+    if (isTooLate(quote.deadline)) return TOO_LATE;
     return undefined;
   }
 

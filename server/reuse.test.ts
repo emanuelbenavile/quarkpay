@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Keypair } from "@stellar/stellar-sdk";
 import { toHex } from "../protocol/hex.ts";
-import { contentHash, type Question, signQuestion } from "../protocol/question.ts";
 import { signVoucher } from "../protocol/voucher.ts";
 import type { OpenChannel, Purchase, Request } from "../web/src/buyer.ts";
+import { rawChannel } from "./raw-channel.ts";
 import { buy, contractId, findChannel, models, PASSPHRASE, recover, walletOf, World } from "./simulated.ts";
 
 const MODEL = "llama-3.1-8b";
@@ -34,41 +34,6 @@ const textOf = ({ blocks }: Purchase) => blocks.map(({ text }) => text ?? "").jo
 const answerTo = (question: string, blocks: number) =>
   Array.from({ length: blocks }, (_, index) => `[${question}: ${index + 1}]`).join("");
 const transactions = (world: World) => world.sent.map(({ name }) => name);
-
-/** Talks to the server without the buyer's code, as an attacker would. */
-async function rawChannel(world: World, blocks = 40) {
-  const session = Keypair.random();
-  const provider = await world.provider();
-  const post = async (path: string, body: object) => {
-    const response = await world.fetch(path, { method: "POST", body: JSON.stringify(body) });
-    return { status: response.status, response };
-  };
-  const { response } = await post("/quotes", { model: MODEL, max_blocks: blocks, seconds: SECONDS });
-  const { quote, anchor } = (await response.json()) as { quote: OpenChannel["quote"]; anchor: string };
-  const channel = world.open({
-    buyer: wallet.address, provider: provider.provider, token: provider.token, session_key: session.rawPublicKey(),
-    anchor: Buffer.from(anchor, "hex"), price_per_block: BigInt(quote.price_per_block), max_blocks: blocks, deadline: BigInt(quote.deadline),
-  });
-  const sign = (question: Omit<Question, "content">, text: string, by = session, id = channel) =>
-    signQuestion(by, PASSPHRASE, contractId, id, { ...question, content: contentHash(MODEL, [{ role: "user", content: text }], 0.6) });
-  const order = (number: number, first: number, text: string, change: object = {}) => ({
-    quote, channel: toHex(channel), number, first_block: first, max_blocks: 8, messages: [{ role: "user", content: text }],
-    signature: toHex(sign({ number, first, blocks: 8 }, text)), ...change,
-  });
-  const send = async (body: object) => {
-    const { status, response } = await post(`/answers/${anchor}`, body);
-    const refusal = status === 200 ? undefined : ((await response.json()) as { error: string; unpaid?: { block: number; sealed: string } });
-    const reader = status === 200 ? response.body!.getReader() : undefined;
-    const next = async () => JSON.parse(new TextDecoder().decode((await reader!.read()).value));
-    return { status, ...refusal, next };
-  };
-  const pay = async (block: number, last = false) => {
-    const signature = toHex(signVoucher(session, PASSPHRASE, contractId, channel, block));
-    const { status, response } = await post(`/answers/${anchor}/vouchers`, { blocks: block, signature, last });
-    return { status, ...((await response.json()) as { key?: string; error?: string }) };
-  };
-  return { session, anchor, channel, sign, order, send, pay };
-}
 
 test("five questions use one deposit, one claim and one recovery", async () => {
   const world = new World();
@@ -310,7 +275,7 @@ test("it collects after two minutes without payments, and only what is new", asy
   assert.deepEqual(world.sent.slice(1), [{ name: "claim", blocks: 5 }, { name: "claim", blocks: 9 }]);
 });
 
-test("it collects a minute before the deadline, also when the buyer never comes back", async () => {
+test("it collects 30 seconds before the deadline, also when the buyer never comes back", async () => {
   const world = new World();
   const channels: OpenChannel[] = [];
   await ask(world, channels, "1 one");
@@ -318,7 +283,7 @@ test("it collects a minute before the deadline, also when the buyer never comes 
   assert.equal(transactions(world).filter((name) => name === "claim").length, 1);
   await ask(world, channels, "2 two");
   assert.equal(channels[0]!.opened, 3);
-  await world.advance(64_000);
+  await world.advance(94_000);
   assert.equal(transactions(world).filter((name) => name === "claim").length, 1);
   await world.advance(2_000);
   assert.deepEqual(world.sent.at(-1), { name: "claim", blocks: 3 });
@@ -336,11 +301,11 @@ test("a claim that fails is tried again, and everything is deleted at the deadli
   assert.deepEqual(world.storedIn(anchor), []);
 });
 
-test("nothing is written or sold in the last minute", async () => {
+test("nothing is written or sold in the last 30 seconds", async () => {
   const world = new World();
   const { order, send, pay } = await rawChannel(world);
   await (await send(order(1, 1, "2 blocks"))).next();
-  await world.advance(SECONDS * 1_000 - 59_000);
+  await world.advance(SECONDS * 1_000 - 29_000);
   assert.equal((await pay(1)).error, "too close to the deadline");
   assert.equal((await send(order(2, 2, "1 more"))).error, "too close to the deadline");
 });

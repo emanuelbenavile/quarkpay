@@ -31,11 +31,11 @@ const ENDPOINTS = [
 const ERRORS = [
   ["400", "Something is missing or out of range in the body.", "The message says what it expected."],
   ["404", "The address does not exist, or the anchor is not valid.", "Check the anchor that came with your quote."],
-  ["409", "The quote already has a channel, the question is old, the last block is not paid, that block is not written yet, or the deadline is too close.", "If the body has unpaid, pay for that block and ask again. If not, ask for a new quote."],
+  ["409", "The quote already has a channel, the question is old, the last block is not paid, that block is not written yet, or there is no time left to collect the payment before the deadline.", "If the body has unpaid, pay for that block and ask again. If not, ask for a new quote. A voucher that gets a 409 is not kept: that block is not read or paid."],
   ["422", "The quote was changed, the question or the voucher is not signed by the buyer, or the channel does not match the quote.", "Open the channel with exactly the values of the quote."],
   ["429", "Over 300 requests or 10 questions in a minute.", "Wait a minute."],
   ["502", "Stellar did not answer.", "Try again. Your deposit stays in the contract."],
-  ["503", "The free AI quota of the day is used up.", "It comes back at 00:00 UTC."],
+  ["503", "The free AI quota of the day is used up, or there is no room to collect another payment by that deadline.", "The quota comes back at 00:00 UTC. For the other, try again in a few minutes."],
 ] as const;
 
 const FUNCTIONS = [

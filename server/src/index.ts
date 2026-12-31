@@ -38,6 +38,10 @@ export default {
         const quote = newQuote(body?.["model"], body?.["max_blocks"], body?.["seconds"]);
         if (!quote) return json({ error: `expected a model, 1 to ${MAX_CHANNEL_BLOCKS} max_blocks and 120 to 3600 seconds` }, 400);
         if (await env.FREE_QUOTA.getByName("today").isUsedUp()) return json({ error: QUOTA_USED_UP }, 503);
+        // Only an early warning, before the deposit. The turn is reserved with the first payment.
+        if (!(await env.CLAIM_QUEUE.getByName("provider").hasRoom(quote.deadline * 1_000))) {
+          return json({ error: "the provider has no room to collect another payment by that deadline, try again in a few minutes" }, 503);
+        }
         return json({ quote, anchor: await anchorOfQuote(env, quote) }, 201);
       }
 
