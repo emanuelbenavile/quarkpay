@@ -14,13 +14,15 @@ import { PASSPHRASE, USDC } from "../web/src/network.ts";
 import { Account } from "./account.ts";
 import { Budget, toUnits, usdc } from "./budget.ts";
 import { type Ask, ChatError, finishReason, readAsk } from "./chat.ts";
+import { Prices } from "./prices.ts";
 
 const HELP = `npm run proxy -- [options]
 
-  --cap <usdc>      The most this run can spend. Default: 1
-  --port <number>   Default: 4020
-  --model <id>      Answer every request with this model, whatever the app asks for
-  --server <url>    The provider. Default: https://quarkpay.emanuel-benavides.workers.dev`;
+  --cap <usdc>        The most this run can spend. Default: 1
+  --max-price <usdc>  The most to pay per block. Without it, the program only tells you when a price goes up
+  --port <number>     Default: 4020
+  --model <id>        Answer every request with this model, whatever the app asks for
+  --server <url>      The provider. Default: https://quarkpay.emanuel-benavides.workers.dev`;
 
 /** How long a channel takes questions. What is left in it comes back after that. */
 const SECONDS = 900;
@@ -40,6 +42,7 @@ function readOptions() {
     return parseArgs({
       options: {
         cap: { type: "string", default: "1" },
+        "max-price": { type: "string" },
         port: { type: "string", default: "4020" },
         model: { type: "string" },
         server: { type: "string", default: "https://quarkpay.emanuel-benavides.workers.dev" },
@@ -57,6 +60,9 @@ if (options.help) {
   process.exit();
 }
 const cap = toUnits(options.cap) ?? fail("--cap has to be an amount of USDC, like 0.5");
+const maxPrice = options["max-price"] === undefined
+  ? undefined
+  : toUnits(options["max-price"]) ?? fail("--max-price has to be an amount of USDC, like 0.01");
 const port = Number(options.port);
 if (!Number.isInteger(port) || port < 1 || port > 65_535) fail("--port has to be a number from 1 to 65535");
 if (!URL.canParse(options.server)) fail("--server has to be a URL");
@@ -85,6 +91,7 @@ async function getProvider(): Promise<Provider> {
 const said = (text: string) => console.log(`${new Date().toTimeString().slice(0, 8)}  ${text}`);
 const account = Account.open();
 const budget = new Budget(cap);
+const prices = new Prices(maxPrice);
 /** Channels that can take more questions. A new run starts with none, because their keys are not saved. */
 const channels: OpenChannel[] = [];
 
@@ -94,6 +101,8 @@ const channels: OpenChannel[] = [];
  */
 async function* answer(ask: Ask, provider: Provider, gone: AbortSignal, onChannel: (purchase: Purchase) => void): AsyncGenerator<string> {
   const price = BigInt(provider.models.find(({ id }) => id === ask.model)!.price_per_block);
+  const rise = prices.accept(ask.model, price);
+  if (rise) said(rise);
   // One more than the answer: going on after a stopped answer pays for the block that it left.
   const held = budget.hold(ask.maxBlocks + 1, price);
   if (held === 0) {
@@ -297,6 +306,11 @@ http.listen(port, "127.0.0.1", async () => {
     if (options.model && !provider.models.some(({ id }) => id === options.model)) {
       fail(`There is no model "${options.model}". This provider has: ${provider.models.map(({ id }) => id).join(", ")}`);
     }
+    const offered = provider.models.filter(({ id }) => !options.model || id === options.model);
+    if (!offered.some(({ price_per_block }) => prices.allows(BigInt(price_per_block)))) {
+      fail(`Every block costs more than your --max-price of ${usdc(maxPrice!)}: ${offered.map(({ id, price_per_block }) => `${id} costs ${usdc(BigInt(price_per_block))}`).join(", ")}`);
+    }
+    for (const { id, price_per_block } of offered) prices.note(id, BigInt(price_per_block));
     said("Getting the testnet account ready");
     await account.ready(1n);
     account.resume(said);
@@ -304,6 +318,7 @@ http.listen(port, "127.0.0.1", async () => {
   Base URL        http://localhost:${port}/v1
   API key         any text, it is not used
   Spending cap    ${usdc(cap)} of test money for this run
+  Max price       ${maxPrice === undefined ? "not set, you are told if a price goes up" : `${usdc(maxPrice)} per block`}
   Account         ${account.wallet.address}
   Models          ${provider.models.map(({ id, price_per_block }) => `${id} (${usdc(BigInt(price_per_block))} per block)`).join("\n                  ")}
 `);

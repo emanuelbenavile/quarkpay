@@ -100,6 +100,15 @@ export interface OpenChannel {
 const TRIES = 4;
 /** A channel with less time than this takes no more questions. */
 const MIN_SECONDS = 120;
+/** How far the deadline of a quote can be from the one asked for: the two clocks may differ. */
+const CLOCK_SECONDS = 60;
+/** How long the provider has to answer a request. */
+const REPLY_MS = 30_000;
+/** How long it has to give a key, which it already has. After that the key is looked for on the network too. */
+const KEY_MS = 10_000;
+/** How long an answer can go without a new block when nothing is left to pay. */
+const SILENCE_MS = 60_000;
+const SILENT = "The AI did not answer in time";
 
 /** The provider said no. Asking for the same again would not change it. */
 class Refused extends Error {
@@ -112,22 +121,31 @@ class Refused extends Error {
   }
 }
 
-/** Every request here can be repeated, so a lost connection is tried again. */
-async function post(path: string, body: unknown): Promise<Response> {
+/**
+ * Every request here can be repeated, so a lost connection is tried again. A provider that
+ * stays silent is not: `ms` covers the request and what `read` takes from the response.
+ */
+async function post<T>(path: string, body: unknown, ms: number, read: (response: Response) => T | Promise<T>): Promise<T> {
   for (let tries = 1; ; tries++) {
-    let response: Response;
+    const limit = new AbortController();
+    const timer = setTimeout(() => limit.abort(new Error(SILENT)), ms);
     try {
-      response = await fetch(path, {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
-      });
-    } catch (error) {
-      if (tries === TRIES) throw error;
-      await pause(1_000);
-      continue;
+      let response: Response;
+      try {
+        response = await fetch(path, {
+          method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: limit.signal,
+        });
+      } catch (error) {
+        if (limit.signal.aborted || tries === TRIES) throw error;
+        await pause(1_000);
+        continue;
+      }
+      if (response.ok) return await read(response);
+      const { error, unpaid } = (await response.json().catch(() => ({}))) as { error?: string; unpaid?: OpenChannel["unpaid"] };
+      throw new Refused(error ?? `The AI answered ${response.status}`, response.status, unpaid);
+    } finally {
+      clearTimeout(timer);
     }
-    if (response.ok) return response;
-    const { error, unpaid } = (await response.json().catch(() => ({}))) as { error?: string; unpaid?: OpenChannel["unpaid"] };
-    throw new Refused(error ?? `The AI answered ${response.status}`, response.status, unpaid);
   }
 }
 
@@ -197,10 +215,17 @@ async function openChannel(request: Request, price: string, change: (part: Parti
   const { wallet, provider, server = "", model, maxBlocks, seconds } = request;
   const channelBlocks = Math.max(maxBlocks, Math.min(request.channelBlocks ?? maxBlocks, provider.max_channel_blocks));
   change({ stage: "quoting" });
-  const quoted = await post(`${server}/quotes`, { model, max_blocks: channelBlocks, seconds });
-  const { quote, anchor: anchorHex } = (await quoted.json()) as { quote: Quote; anchor: string };
+  const { quote, anchor: anchorHex } = await post(
+    `${server}/quotes`, { model, max_blocks: channelBlocks, seconds }, REPLY_MS,
+    (response) => response.json() as Promise<{ quote: Quote; anchor: string }>,
+  );
   if (quote.price_per_block !== price || quote.max_blocks !== channelBlocks) {
     throw new Error("The quote does not match the price shown, so nothing was paid");
+  }
+  // The deposit is locked until the deadline, so a provider cannot make it longer.
+  const drift = quote.deadline - (Date.now() / 1_000 + seconds);
+  if (!Number.isSafeInteger(quote.deadline) || Math.abs(drift) > CLOCK_SECONDS) {
+    throw new Error("The quote does not have the deadline asked for, so nothing was paid");
   }
   const anchor = fromHex(anchorHex, 32);
   if (!anchor) throw new Error("The quote is not valid, so nothing was paid");
@@ -255,10 +280,10 @@ export async function buy(
       channel.signed = block;
       change({ signed: purchase.signed + 1 });
     }
-    const ask = async () => {
-      const response = await post(`${server}/answers/${toHex(anchor)}/vouchers`, { blocks: block, signature, last });
-      return fromHex(((await response.json()) as { key?: string }).key, 32);
-    };
+    const ask = () => post(
+      `${server}/answers/${toHex(anchor)}/vouchers`, { blocks: block, signature, last }, KEY_MS,
+      async (response) => fromHex(((await response.json()) as { key?: string }).key, 32),
+    );
     const isNext = (candidate?: Uint8Array) => candidate && toHex(hashTimes(candidate, 1)) === toHex(channel.lastKey);
     let key = await ask().catch(() => undefined);
     if (!isNext(key)) {
@@ -299,7 +324,7 @@ export async function buy(
         return await post(`${server}/answers/${toHex(channel.anchor)}`, {
           quote: channel.quote, channel: toHex(channel.id), number: question.number, first_block: question.first, max_blocks: blocks,
           messages, temperature, signature: toHex(signQuestion(channel.session, PASSPHRASE, provider.contract, channel.id, question)),
-        });
+        }, REPLY_MS, (response) => response);
       } catch (error) {
         // Its last block got lost on the way. Any other number would charge for blocks that never came.
         if (again || !(error instanceof Refused) || error.unpaid?.block !== channel.opened + 1) throw error;
@@ -350,11 +375,24 @@ export async function buy(
     const failed = new AbortController();
     let ended = false;
     let endError: string | undefined;
+    // The provider is only late while it is its turn: not while a block is being paid.
+    let unsettled = 0;
+    let silence: ReturnType<typeof setTimeout> | undefined;
+    const listen = () => {
+      clearTimeout(silence);
+      if (unsettled || ended) return;
+      silence = setTimeout(() => {
+        failure ??= new Error(SILENT);
+        failed.abort();
+      }, SILENCE_MS);
+    };
+    listen();
     try {
       for await (const line of lines(answer.body!, AbortSignal.any([stop, failed.signal]))) {
         const { block, sealed, end } = line as { block?: number; sealed?: string; end?: { blocks: number; error?: string } };
         if (end) {
           ended = true;
+          listen();
           // What came before the error is still good, so it is paid and opened.
           endError = end.error;
         } else if (block && sealed) {
@@ -368,6 +406,8 @@ export async function buy(
             firstBlockMs: purchase.firstBlockMs ?? performance.now() - asked,
             blocks: [...purchase.blocks, { sealed }],
           });
+          unsettled++;
+          listen();
           paying = paying.then(async () => {
             if (stop.aborted || failure) {
               current.unpaid ??= { block, sealed };
@@ -383,6 +423,9 @@ export async function buy(
           }).catch((error: unknown) => {
             failure ??= error;
             failed.abort();
+          }).finally(() => {
+            unsettled--;
+            listen();
           });
         }
         if (stop.aborted || failure) break;
@@ -392,6 +435,7 @@ export async function buy(
       failure ??= error;
     }
     await paying;
+    clearTimeout(silence);
     if (failure) throw failure;
     if (endError) throw new Error(endError);
     if (!ended && !stop.aborted) throw new Error("The AI stopped before finishing");

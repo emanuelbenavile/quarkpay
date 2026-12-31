@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Budget, toUnits } from "./budget.ts";
 import { ChatError, finishReason, readAsk } from "./chat.ts";
+import { Prices } from "./prices.ts";
 
 const provider = {
   tokens_per_block: 100, max_blocks: 20,
@@ -87,4 +88,18 @@ test("an answer is cut only when the last block allowed is full", () => {
   assert.equal(finishReason([full, full], 2, 100), "length");
   assert.equal(finishReason([full, "Bye."], 2, 100), "stop");
   assert.equal(finishReason([full], 2, 100), "stop");
+});
+
+test("a price over the limit is refused and one that goes up is told once", () => {
+  const free = new Prices();
+  free.note("a", 100_000n);
+  assert.equal(free.accept("a", 100_000n), undefined);
+  assert.match(free.accept("a", 200_000n)!, /from 0.01 USDC to 0.02 USDC per block. Use --max-price/);
+  assert.equal(free.accept("a", 200_000n), undefined, "only the first time");
+  assert.equal(free.accept("a", 100_000n), undefined, "a lower price is not a warning");
+
+  const limited = new Prices(150_000n);
+  limited.note("a", 100_000n);
+  assert.match(limited.accept("a", 150_000n)!, /went up/);
+  assert.throws(() => limited.accept("a", 150_001n), (error) => error instanceof ChatError && error.status === 402);
 });

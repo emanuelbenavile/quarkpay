@@ -132,7 +132,12 @@ export class World {
     this.onRequest(String(path), body && JSON.parse(body));
     const headers = { ...(init.headers as Record<string, string>), "content-length": String(Buffer.byteLength(body)) };
     const request = new Request(new URL(String(path), "http://quarkpay.test"), { ...init, headers });
-    return this.onResponse(String(path), this.#watch(await worker.fetch(request, this.#env)));
+    const response = this.onResponse(String(path), this.#watch(await worker.fetch(request, this.#env)));
+    const { signal } = init;
+    if (!signal) return response;
+    return Promise.race([response, new Promise<never>((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    })]);
   };
 
   async provider(): Promise<Provider> {
