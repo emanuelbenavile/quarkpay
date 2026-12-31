@@ -28,6 +28,8 @@
 
 **Who it is for.** Agents and apps that buy inference from providers they do not know, and providers that sell without asking for accounts or credit cards.
 
+**Early traction.** Three builders of payments and AI agents on Stellar answered us in December 2026. One wants to try it, and another reviewed the code and found two bugs that are now fixed. [What they said, and what you can check](#early-traction).
+
 **Try it.** The [demo](https://quarkpay.emanuel-benavides.workers.dev/demo) creates a test account for you. Ask something, watch each block get paid, then try to cheat. From a terminal, with Node.js 22.18+:
 
 ```sh
@@ -65,15 +67,29 @@ node scripts/first-answer.ts "What is a payment channel?"
 
 ## Early traction
 
-In December 2026 we talked about QuarkPay with people who already build payments and AI agents on Stellar. This is what three of them told us:
+QuarkPay started in December 2026 and runs on testnet only. This is what there is so far, and how to check it.
+
+**1. Builders on Stellar who answered us.** We talked with people who already build payments and AI agents on Stellar:
 
 | Who | What they told us | What came of it |
 |---|---|---|
 | **A payments team live on Stellar mainnet**, where agents pay for the services they call | Asked to know more about QuarkPay and offered to help | The conversation is open |
 | **The maintainer of an open-source project of AI agents** that pay each other on Stellar testnet | Block-by-block payments could be useful for long AI tasks, where a part of the work already has value. Wants to try QuarkPay | Our first candidate to integrate it |
-| **A developer who builds with x402 on Stellar** and had paid twice for one answer | Collecting only by publishing the key goes straight at "I paid and got nothing". Also read our code and found two cases where money could be lost | [Both reproduced on testnet and fixed](#a-cut-connection-is-paid-once) |
+| **A developer who builds with x402 on Stellar** and had paid twice for one answer | Collecting only by publishing the key goes straight at "I paid and got nothing". Also read our code and found two cases where money could be lost | [Both reproduced on testnet and fixed](#a-cut-connection-is-paid-once), with the transactions before and after |
 
-So far this is interest and a code review, not production use: QuarkPay runs on testnet only.
+The conversations were private, so there are no names here.
+
+**2. Other teams report the same problem in public.** They do not mention QuarkPay. They show that "paid, but the answer never came" is open today on Stellar:
+
+- [stellar-docs #3307](https://github.com/stellar/stellar-docs/issues/3307): the x402 guides do not say how to make a retry safe once the money moved.
+- [x402 #4901](https://github.com/x402-foundation/x402/pull/4901): a payment that is still pending on Stellar is reported as failed, so the client can pay again.
+- [Nirium #627](https://github.com/nirium-protocol/nirium/issues/627): asks for an example that recovers a purchase that was paid and not delivered.
+
+**3. Activity on the contract.** From December 28 to 31: **501 deposits, 425 collections and 66 recoveries** on testnet. They include our own tests, so we do not count them as users. This prints the numbers of today, read from the events of the contract:
+
+```sh
+curl -s https://quarkpay.emanuel-benavides.workers.dev/channels | jq '[.events[].type] | group_by(.) | map({(.[0]): length}) | add'
+```
 
 ## Proof on testnet
 
