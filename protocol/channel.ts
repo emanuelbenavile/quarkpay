@@ -1,4 +1,4 @@
-import { Contract, nativeToScVal, type xdr } from "@stellar/stellar-sdk";
+import { Contract, hash, nativeToScVal, type xdr } from "@stellar/stellar-sdk";
 
 // The calls are encoded by hand instead of reading the contract's interface
 // from the network, so a server can build them with very little CPU.
@@ -62,6 +62,9 @@ function termsArg(terms: Terms): xdr.ScVal {
     },
   });
 }
+
+/** The id that `open` gives a channel with these terms, known before it is sent. */
+export const channelId = (terms: Terms): Uint8Array => new Uint8Array(hash(termsArg(terms).toXDR()));
 
 export function claimArgs(claim: Claim): xdr.ScVal[] {
   return [bytes(claim.id), u32(claim.blocks), bytes(claim.signature), bytes(claim.key)];

@@ -1,4 +1,5 @@
 // Buys answers with a new testnet account, all with one deposit: node scripts/first-answer.ts "a question" "another one"
+import "../proxy/http1.ts";
 import { Keypair } from "@stellar/stellar-sdk";
 import { openBlock } from "../protocol/block.ts";
 import { calls } from "../protocol/channel.ts";

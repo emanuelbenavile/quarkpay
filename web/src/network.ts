@@ -115,6 +115,22 @@ async function signedBy(wallet: Wallet, transaction: ReturnType<typeof draft>, w
   return transaction;
 }
 
+/** After this, a node that still does not answer will not say how the transaction ended. */
+const SILENT_MS = 60_000;
+
+/**
+ * How a transaction ended. A lost connection says nothing about it, so it is asked for again.
+ * Until `expiry` it can still enter a ledger, and from then on "not found" is final.
+ */
+export async function outcome<T extends { status: string }>(look: () => Promise<T>, expiry: number): Promise<T> {
+  for (;;) {
+    const found = await look().catch(() => undefined);
+    if (found && (found.status !== "NOT_FOUND" || Date.now() > expiry)) return found;
+    if (Date.now() > expiry + SILENT_MS) throw new Error("Stellar did not answer");
+    await pause(1_000);
+  }
+}
+
 async function submit(
   wallet: Wallet, transaction: ReturnType<typeof draft>, cosigners: Keypair[], watch: Watch = {},
 ): Promise<Sent> {
@@ -134,9 +150,8 @@ async function submit(
   }
   watch.onHash?.(sent.hash);
   sequences.set(wallet.address, BigInt(signed.sequence));
-  // Until it expires it can still enter a ledger, and by then "not found" is final.
-  const left = Number(signed.timeBounds!.maxTime) - Date.now() / 1_000 + 10;
-  const done = await server.pollTransaction(sent.hash, { attempts: Math.max(40, Math.ceil(left)), sleepStrategy: () => 1_000 });
+  const expiry = (Number(signed.timeBounds!.maxTime) + 10) * 1_000;
+  const done = await outcome(() => server.getTransaction(sent.hash), expiry);
   if (done.status === "SUCCESS") {
     return { tx: sent.hash, value: done.returnValue && scValToNative(done.returnValue) };
   }
