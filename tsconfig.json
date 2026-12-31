@@ -11,5 +11,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["protocol", "proxy", "scripts"]
+  "include": ["protocol", "proxy", "scripts", "server/*.test.ts"]
 }

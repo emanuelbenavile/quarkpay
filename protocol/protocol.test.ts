@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { Keypair, Networks, verify } from "@stellar/stellar-sdk";
+import { Keypair, Networks } from "@stellar/stellar-sdk";
 import { openBlock, sealBlock } from "./block.ts";
+import { forgeries, oddButPaid } from "./forge.ts";
 import { anchorOf, keyOf, newLastKey } from "./keychain.ts";
+import { contractAccepts } from "./signature.ts";
 import { signVoucher, voucherMessage } from "./voucher.ts";
 
 const CONTRACT = "CCDLDOG35XVFCRT7VRJ5FXYG54U7MZSZ42Z3YTGZS3KUAP67RMEZL3NC";
@@ -32,15 +34,39 @@ test("the voucher bytes are the ones the contract on testnet returned", () => {
   assert.equal(Buffer.from(local).toString("hex"), fromContract);
 });
 
-test("a voucher only verifies for its own channel, blocks and network", () => {
+test("a voucher only verifies for its own channel, blocks and network", async () => {
   const session = Keypair.random();
   const signature = signVoucher(session, Networks.TESTNET, CONTRACT, channel(7), 2);
   const valid = (passphrase: string, id: Uint8Array, blocks: number) =>
-    verify(voucherMessage(passphrase, CONTRACT, id, blocks), signature, session.rawPublicKey());
-  assert.equal(valid(Networks.TESTNET, channel(7), 2), true);
-  assert.equal(valid(Networks.TESTNET, channel(8), 2), false);
-  assert.equal(valid(Networks.TESTNET, channel(7), 3), false);
-  assert.equal(valid(Networks.PUBLIC, channel(7), 2), false);
+    contractAccepts(voucherMessage(passphrase, CONTRACT, id, blocks), signature, session.rawPublicKey());
+  assert.equal(await valid(Networks.TESTNET, channel(7), 2), true);
+  assert.equal(await valid(Networks.TESTNET, channel(8), 2), false);
+  assert.equal(await valid(Networks.TESTNET, channel(7), 3), false);
+  assert.equal(await valid(Networks.PUBLIC, channel(7), 2), false);
+});
+
+test("a signature counts only when the contract would pay it", async () => {
+  // The expected answers are the ones of `ed25519_verify` in the Soroban host.
+  const message = voucherMessage(Networks.TESTNET, CONTRACT, channel(7), 2);
+  for (const [cases, paid] of [[forgeries, false], [oddButPaid, true]] as const) {
+    for (const [name, forge] of Object.entries(cases)) {
+      const { key, signature } = forge(message);
+      assert.equal(await contractAccepts(message, signature, key), paid, name);
+    }
+  }
+});
+
+test("a broken signature or key is refused without throwing", async () => {
+  const session = Keypair.random();
+  const message = voucherMessage(Networks.TESTNET, CONTRACT, channel(7), 2);
+  const signature = session.sign(message);
+  const key = session.rawPublicKey();
+  assert.equal(await contractAccepts(message, signature, key), true);
+  assert.equal(await contractAccepts(message, signature.slice(1), key), false);
+  assert.equal(await contractAccepts(message, signature, key.slice(1)), false);
+  assert.equal(await contractAccepts(message, new Uint8Array(64).fill(255), key), false);
+  const notAPoint = new Uint8Array(32).fill(2, 0, 1);
+  assert.equal(await contractAccepts(message, signature, notAPoint), false);
 });
 
 test("a block only opens with its own key, and only if nothing changed", async () => {

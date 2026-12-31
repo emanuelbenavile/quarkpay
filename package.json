@@ -8,7 +8,7 @@
   },
   "scripts": {
     "check": "tsc --noEmit && wrangler types server/worker-configuration.d.ts -c server/wrangler.jsonc && tsc --noEmit -p server && tsc --noEmit -p web",
-    "test": "node --test 'protocol/*.test.ts' 'proxy/*.test.ts'",
+    "test": "node --test 'protocol/*.test.ts' 'proxy/*.test.ts' 'server/*.test.ts'",
     "web": "vite web",
     "build": "vite build web",
     "server": "wrangler dev -c server/wrangler.jsonc",
@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@creit-tech/stellar-wallets-kit": "npm:@jsr/creit-tech__stellar-wallets-kit@2.8.0",
+    "@noble/ed25519": "^3.3.0",
     "@privy-io/react-auth": "3.54.0",
     "@solana-program/memo": "0.16.0",
     "@stellar/stellar-sdk": "^17.5.0"
