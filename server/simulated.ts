@@ -132,7 +132,7 @@ export class World {
     this.onRequest(String(path), body && JSON.parse(body));
     const headers = { ...(init.headers as Record<string, string>), "content-length": String(Buffer.byteLength(body)) };
     const request = new Request(new URL(String(path), "http://quarkpay.test"), { ...init, headers });
-    const response = this.onResponse(String(path), this.#watch(await worker.fetch(request, this.#env)));
+    const response = this.onResponse(String(path), await this.#watch(await worker.fetch(request, this.#env)));
     const { signal } = init;
     if (!signal) return response;
     return Promise.race([response, new Promise<never>((_, reject) => {
@@ -246,19 +246,19 @@ export class World {
     });
   };
 
-  /** Keeps a copy of every locked block that is sent. */
-  #watch(response: Response): Response {
-    if (response.headers.get("content-type") !== "application/x-ndjson") return response;
-    const seen = (line: string) => {
-      const { block, sealed } = JSON.parse(line);
-      if (!block) return;
+  /** Keeps a copy of every locked block that is sent, also of the unpaid one that comes with a refusal. */
+  async #watch(response: Response): Promise<Response> {
+    const seen = ({ block, sealed }: { block?: number; sealed?: string }) => {
+      if (!block || !sealed) return;
       // The open transactions tell the channels apart, because only one is used at a time here.
       const name = `${this.sent.filter(({ name }) => name === "open").length}:${block}`;
       this.sealed.set(name, (this.sealed.get(name) ?? new Set()).add(sealed));
     };
+    if (response.status === 409) seen(((await response.clone().json()) as { unpaid?: object }).unpaid ?? {});
+    if (response.headers.get("content-type") !== "application/x-ndjson") return response;
     const body = response.body!.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
       transform(bytes, controller) {
-        new TextDecoder().decode(bytes).split("\n").filter(Boolean).forEach(seen);
+        new TextDecoder().decode(bytes).split("\n").filter(Boolean).forEach((line) => seen(JSON.parse(line)));
         controller.enqueue(bytes);
       },
     }));
