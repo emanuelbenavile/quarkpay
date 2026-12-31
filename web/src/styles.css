@@ -254,7 +254,7 @@ table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th { text-align: left; font-weight: 500; color: var(--muted); }
 th, td { padding: 9px 16px 9px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
 th:last-child, td:last-child { padding-right: 0; }
-tbody tr:last-child td { border-bottom: 0; }
+tbody tr:last-child :is(th, td) { border-bottom: 0; }
 .scroll td, .scroll th { white-space: nowrap; }
 .number { text-align: right; font-variant-numeric: tabular-nums; }
 th.number + th:not(.number), td.number + td:not(.number) { padding-left: 16px; }
@@ -405,4 +405,5 @@ button:disabled { cursor: default; opacity: .55; }
   .guide tbody tr { padding: 14px 0; border-bottom: 1px solid var(--line); }
   .guide tbody :is(th, td) { padding: 3px 0; border: 0; }
   .guide td:empty { display: none; }
+  .guide .plain td::before { content: attr(data-label) ": "; color: var(--muted); }
 }

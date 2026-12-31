@@ -102,6 +102,44 @@ Two buyers ask the same five questions to Llama 3.1 8B at the same time, one on 
 
 The three transactions of the single channel: open [`2e1861a4`](https://stellar.expert/explorer/testnet/tx/2e1861a42ecdf3610a3ce44e77138cea3dd7d5e38474bb4f5196d555d71dcb0d), claim [`cd05b123`](https://stellar.expert/explorer/testnet/tx/cd05b1237077ec68fce40a4f30687886f27fcc9cba61059091979919df7f7d8c) and recover [`6d2696fe`](https://stellar.expert/explorer/testnet/tx/6d2696fe59cf910fe3d663dd112578582887ff563a935ba3eef2fa7fb7020316). Repeat it with `npm run testnet:reuse`, in about 4 minutes, against [your own server](#run-it).
 
+## What it costs
+
+Opening a block has no network fee. The fees are for the channel, however many blocks or questions it covers:
+
+| Transaction | Who pays | Average fee | In dollars |
+|---|---|---|---|
+| Open | Buyer | 0.0133 XLM | $0.0015 |
+| Claim | Provider | 0.0010 XLM | $0.0001 |
+| Recover, if something is left | Buyer | 0.0009 XLM | $0.0001 |
+| **Whole channel** | | **0.0151 XLM** | **$0.0017** |
+
+The bigger the channel, the less they weigh. With blocks at 0.01 USDC:
+
+| Blocks paid in the channel | Paid for the AI | Fees, as a share of that |
+|---|---|---|
+| 1 | 0.01 USDC | 17% |
+| 5 | 0.05 USDC | 3.3% |
+| 20 | 0.20 USDC | 0.8% |
+| 40 | 0.40 USDC | 0.4% |
+
+So one short question per channel is expensive, and several questions on one deposit are not. Averages of 304 opens, 284 claims and 48 recoveries on testnet, read from [`/channels`](https://quarkpay.emanuel-benavides.workers.dev/channels) on December 30, 2026, with XLM at $0.11. Mainnet fees can be different.
+
+## QuarkPay or MPP
+
+An [MPP session](https://github.com/stellar-experimental/one-way-channel) also takes one deposit and one signed voucher at a time, with few transactions. Choose by how much you trust the provider:
+
+| | MPP session | QuarkPay |
+|---|---|---|
+| **Use it when** | **You already trust the provider** | **You do not know the provider** |
+| To collect, the provider needs | Your signature | Your signature and the key that opens what you paid for |
+| If you sign and nothing comes | The provider can still collect that voucher | It can only collect by publishing the key, and you open the block with it |
+| What it sells | Any API | AI text, in blocks |
+| Adding money to an open channel | Yes | No, you open another |
+| Getting the rest back | When the provider closes, or after a waiting period if it does not | After the deadline |
+| Integration | A shared protocol with its own SDK | A local endpoint in the OpenAI format, or our HTTP API |
+
+MPP does more and is simpler for the provider, which does not have to lock anything. QuarkPay adds one thing: the contract does not pay without the key. Neither contract is audited.
+
 ## What works today
 
 | Part | State |
