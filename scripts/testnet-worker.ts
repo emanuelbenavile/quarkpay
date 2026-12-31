@@ -12,7 +12,7 @@ import { signVoucher } from "../protocol/voucher.ts";
 import { balanceOf, buyUsdc, contractId, invoke, link, newParty, passphrase, read, usdc, USDC } from "./testnet.ts";
 
 const worker = process.env.WORKER_URL ?? "http://localhost:8787";
-// Short channels, so the provider collects soon: it does it a minute before the deadline.
+// Short channels, so the provider collects soon: it does it at least 30 seconds before the deadline.
 const SECONDS = 120;
 
 async function ask(path: string, body?: object): Promise<{ status: number; answer: any }> {

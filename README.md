@@ -297,14 +297,16 @@ It buys two real answers, one from each model. In one the buyer pays one block a
 | `GET /channels` | | What the network recorded in the last days: channels opened, claims and recoveries, each with its transaction |
 | `POST /quotes` | `model`, `max_blocks`, optional `seconds` | A `quote` and its `anchor`. Open the channel with exactly those terms |
 | `POST /answers/:anchor` | `quote`, `channel`, `number`, `first_block`, `max_blocks`, `messages`, `signature`, optional `temperature` | One JSON object per line, each block when the one before it is paid: `{"block":9,"sealed":"..."}`, and at the end `{"end":{"blocks":2}}`. The same question again returns the same blocks. A new one gets a 409 with `unpaid` if the last block is not paid |
-| `POST /answers/:anchor/vouchers` | `blocks`, `signature`, optional `last` | The `key` of that block, which also gives the earlier ones. With `last`, the answer stops there |
+| `POST /answers/:anchor/vouchers` | `blocks`, `signature`, optional `last` | The `key` of that block, which also gives the earlier ones. With `last`, the answer stops there. A 409 means that the voucher was not kept: there is no time left to collect it, so that block is not read or paid |
 
 - **The server reads the channel from the contract before running the model:** token, price, anchor, number of blocks, provider and deadline.
 - **No quote is stored.** The last key is an HMAC of the quote, so a changed quote leads to another anchor.
 - **Each block is locked with AES-GCM.** Its key goes through HKDF first, because a plain SHA-256 of it is the previous key, which the buyer already has.
 - **One question at a time per channel,** up to 20 blocks per answer and 100 per channel. A new question closes the one before it.
-- **One claim for several answers.** The server collects after two quiet minutes, or one minute before the deadline. A channel that was collected can go on, and the next claim pays only the new blocks. If Stellar does not answer, it tries again every 5 seconds.
+- **One claim for several answers.** The server collects after two quiet minutes, or earlier if the deadline is close. A channel that was collected can go on, and the next claim pays only the new blocks. If Stellar does not answer, it tries again every 5 seconds.
 - **Claims go through a queue,** because Stellar numbers the transactions of an account and two sent at once would take the same number.
+- **No key without a turn to collect.** Before giving a key, the server reserves the time of its claim, and it does so only if every reserved claim still fits before its own deadline. If not, it answers 409, keeps no voucher and gives no key. Each claim reserves 10 seconds (40 in a row on testnet took 5.0 in the median and 6.1 at most) and 20 more stay free before each deadline, for one claim that has to be sent again. The claim with the closest deadline goes first. When several are in line they start up to 30 seconds early and go one right after the other, and with the same deadline one that fails lets the rest go before it. Turns survive a restart.
+- **The queue has a limit:** one account collects at most 6 channels a minute, so about 88 channels with the same 15 minute deadline. Past it the server stops quoting for that deadline (503).
 - **Questions and unlocked text are not stored,** only the number and the hash of the last question. The locked blocks are deleted at the deadline.
 - **Each visitor has a limit:** 10 questions and 300 requests a minute. Past it the server answers 429, and the page says to wait.
 - **When the free quota of the models runs out, the server stops quoting** (503) until 00:00 UTC, so nobody deposits for an answer that cannot be written. The page says so and never shows a prepared answer.
@@ -407,8 +409,9 @@ The secrets are uploaded to Cloudflare and never enter the repository. Later dep
 - **Quality.** The contract proves that the key is right, not that the text is. A provider can encrypt garbage or a wrong answer. The buyer finds out when the block opens and stops there, so with one voucher per block the loss is one block.
 - **The provider's compute.** The model writes the whole answer, and a buyer can stop signing at any block. The buyer cannot read the rest, but the provider already spent the compute.
 - **The size of a block.** A block has up to 100 tokens and costs the same if it is shorter, as the last one usually is. The buyer cannot check the count before paying.
-- **A provider that never collects.** Keys are given before the claim. If the server is down until the deadline, the buyer keeps the answer and recovers the money.
+- **A provider that never collects.** Keys are given before the claim. If the server or Stellar is down until the deadline, or claims take much longer than the time reserved for them, the buyer keeps the answer and recovers the money.
 - **Late claims.** A claim sent close to the deadline can fail after its key is already visible. Providers must simulate first and leave time to spare.
+- **A payment for every deposit.** The turn is reserved with the first voucher, not with the deposit. If many channels end at the same time, a buyer can deposit and then get a 409. That block is not read or paid, and the money comes back at the deadline.
 - **Reused anchors.** The contract does not reject an anchor used before. A provider must serve only one channel per anchor, because keys published in one open the other.
 - **Unknown tokens.** The buyer chooses the token. Providers must check the token, price and deadline on chain before serving. Tokens that charge a fee on transfer are not supported.
 

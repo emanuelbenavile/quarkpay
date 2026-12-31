@@ -33,22 +33,34 @@ export async function readChannel(env: Env, id: Uint8Array): Promise<Channel> {
 }
 
 /**
- * Claims with the provider's account and returns the hash once the payment is in a
- * ledger. A claim that the contract would reject is never sent.
+ * How long a transaction can still enter a ledger. Testnet refuses one that has less than
+ * about 10 s left (`txTooLate`), so this is not the time that the queue waits for it.
  */
-export async function sendClaim(env: Env, claim: Claim): Promise<string> {
+const VALID_MS = 30_000;
+
+/**
+ * Claims with the provider's account and returns the hash once the payment is in a
+ * ledger. A claim that the contract would reject is never sent. It waits until `until`, in
+ * milliseconds. After that the payment can still arrive, and then the next try is told that
+ * there is nothing to claim.
+ */
+export async function sendClaim(env: Env, claim: Claim, until: number): Promise<string> {
   const server = new rpc.Server(env.RPC_URL);
   const provider = Keypair.fromSecret(env.PROVIDER_SECRET);
   const account = await server.getAccount(provider.publicKey());
-  const tx = new TransactionBuilder(account, options(env.NETWORK_PASSPHRASE))
+  const timebounds = { minTime: 0, maxTime: Math.ceil((Date.now() + VALID_MS) / 1_000) };
+  const tx = new TransactionBuilder(account, { ...options(env.NETWORK_PASSPHRASE), timebounds })
     .addOperation(calls.claim(contractId, claim))
-    .setTimeout(60)
     .build();
   const ready = rpc.assembleTransaction(tx, await simulate(server, tx)).build();
   ready.sign(provider);
   const sent = await server.sendTransaction(ready);
-  if (sent.status !== "PENDING") throw new Error(`the network did not take the claim: ${sent.status}`);
-  const { status } = await server.pollTransaction(sent.hash, { attempts: 60, sleepStrategy: () => 1_000 });
+  if (sent.status !== "PENDING") {
+    const reason = sent.errorResult?.result.type ?? "";
+    throw new Error(`the network did not take the claim: ${sent.status} ${reason}`.trim());
+  }
+  const attempts = Math.max(1, Math.ceil((until - Date.now()) / 1_000));
+  const { status } = await server.pollTransaction(sent.hash, { attempts, sleepStrategy: () => 1_000 });
   if (status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Error(`the claim ${sent.hash} ended as ${status}`);
   return sent.hash;
 }

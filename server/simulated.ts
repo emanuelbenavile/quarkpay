@@ -21,10 +21,10 @@ const modules: Record<string, string> = {
   "./stellar.ts": `
     export const contractId = ${JSON.stringify(contractId)};
     export class Rejected extends Error { constructor(code) { super("rejected " + code); this.code = code; } }
-    const run = (work) => { try { return work(); } catch (error) { throw error.code ? new Rejected(error.code) : error; } };
+    const run = async (work) => { try { return await work(); } catch (error) { throw error.code ? new Rejected(error.code) : error; } };
     export const providerAddress = () => ${JSON.stringify(PROVIDER)};
     export const readChannel = async (env, id) => run(() => env.world.get(id));
-    export const sendClaim = async (env, claim) => run(() => env.world.claim(claim));`,
+    export const sendClaim = async (env, claim) => run(async () => { await env.world.claiming(claim); return env.world.claim(claim); });`,
   "./network.ts": `
     export const PASSPHRASE = ${JSON.stringify(PASSPHRASE)};
     export const pause = (ms) => globalThis.world.advance(ms);
@@ -67,6 +67,8 @@ export class World {
   printed: string[] = [];
   /** The next claims that fail before reaching the contract. */
   failingClaims = 0;
+  /** Runs before a claim reaches the contract. It can wait, move the clock or throw. */
+  claiming: (claim: Claim) => void | Promise<void> = () => {};
   /** Runs before a request reaches the server. It can throw, as a lost connection does. */
   onRequest: (path: string, body: any) => void = () => {};
   /** Changes what the server answers. */
@@ -109,6 +111,12 @@ export class World {
       delete next.alarm;
       await next.live.alarm();
     }
+  }
+
+  /** Time that passes while something waits. No alarm fires. */
+  pass(ms: number): void {
+    this.now += ms;
+    mock.timers.setTime(this.now);
   }
 
   /** Cloudflare throws away the memory of every object. What is stored stays. */

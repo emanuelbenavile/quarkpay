@@ -285,7 +285,15 @@ export async function buy(
       async (response) => fromHex(((await response.json()) as { key?: string }).key, 32),
     );
     const isNext = (candidate?: Uint8Array) => candidate && toHex(hashTimes(candidate, 1)) === toHex(channel.lastKey);
-    let key = await ask().catch(() => undefined);
+    const tryToPay = () => ask().catch((error: unknown) => {
+      if (!(error instanceof Refused) || error.status !== 409) return undefined;
+      // It did not take the voucher, so there is no key to wait for. The rest of this deposit
+      // would be refused too, so the next question gets a new one.
+      drop(channels, channel);
+      throw new Error(`The AI did not take the payment (${error.message}). That block was not read or paid, ` +
+        "and what was not spent of the deposit comes back at its deadline");
+    });
+    let key = await tryToPay();
     if (!isNext(key)) {
       // It has the voucher and gave no good key. To collect, it has to publish it.
       change({ searching: true });
@@ -293,7 +301,7 @@ export async function buy(
         if (Date.now() / 1_000 > quote.deadline) throw new Error("The AI never gave the key, and it was not paid for it");
         await pause(5_000);
         key = await publishedKey(wallet.address, provider.contract, id, block).catch(() => undefined);
-        if (!isNext(key)) key = await ask().catch(() => undefined);
+        if (!isNext(key)) key = await tryToPay();
       }
       change({ searching: false });
     }
