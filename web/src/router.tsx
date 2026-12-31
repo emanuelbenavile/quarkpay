@@ -4,8 +4,9 @@ const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((listener) => listener());
 window.addEventListener("popstate", notify);
 
-export function navigate(to: string): void {
-  history.pushState(null, "", to);
+/** `replace` leaves no way back to the address before, for the ones that moved. */
+export function navigate(to: string, replace = false): void {
+  history[replace ? "replaceState" : "pushState"](null, "", to);
   scrollTo(0, 0);
   notify();
 }

@@ -5,6 +5,8 @@ export interface Run {
   channel: string;
   /** Its number, when the channel has several. */
   question?: number;
+  /** What was asked. The link to a payment never shows it. */
+  text?: string;
   model: string;
   at: number;
   /** From asking to the first locked block. */
@@ -20,6 +22,12 @@ const KEY = "quarkpay/runs";
 const NEWEST = 200;
 const listeners = new Set<() => void>();
 let runs: Run[] = load();
+// Another tab can have asked something.
+window.addEventListener("storage", ({ key }) => {
+  if (key !== KEY) return;
+  runs = load();
+  listeners.forEach((listener) => listener());
+});
 
 function load(): Run[] {
   try {
@@ -30,9 +38,10 @@ function load(): Run[] {
   }
 }
 
-/** Adds the run, or replaces the one of the same question. */
+/** Adds the run, or updates the one of the same question. */
 export function saveRun(run: Run): void {
-  runs = [run, ...runs.filter(({ channel, question }) => channel !== run.channel || question !== run.question)].slice(0, NEWEST);
+  const same = ({ channel, question }: Run) => channel === run.channel && question === run.question;
+  runs = [{ ...runs.find(same), ...run }, ...runs.filter((one) => !same(one))].slice(0, NEWEST);
   try {
     localStorage.setItem(KEY, JSON.stringify(runs));
   } catch {

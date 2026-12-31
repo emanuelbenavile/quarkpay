@@ -269,6 +269,13 @@ th.number + th:not(.number), td.number + td:not(.number) { padding-left: 16px; }
 .quiet { border: 1px solid var(--line); border-radius: 10px; background: #fff; padding: 4px 12px; font-size: 14px; color: var(--muted); }
 .quiet:hover { color: var(--ink); border-color: #b9b0c0; }
 .panel > .quiet { margin-top: 14px; }
+.question { display: inline-block; max-width: 30ch; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.asked + .asked { margin-top: 8px; }
+.asked { max-width: 80ch; overflow-wrap: anywhere; }
+.value { display: inline-flex; align-items: center; gap: 8px; }
+.value .quiet { padding: 1px 8px; font-size: 12px; }
+.matches { color: #1f7a4d; font-weight: 600; }
+.differs { color: #b42318; font-weight: 600; }
 .requests { display: grid; gap: 16px; }
 pre { overflow-x: auto; padding: 14px 16px; border-radius: 12px; background: var(--page); }
 .from-app { margin-bottom: 16px; }
@@ -350,6 +357,8 @@ button:disabled { cursor: default; opacity: .55; }
 .receipt dt { color: var(--muted); font-size: 15px; }
 .receipt dd { color: var(--muted); font-size: 15px; }
 .receipt dt + dd { color: var(--ink); font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.receipt .see { margin-top: 4px; font-size: 13px; }
+.receipt .see a { color: inherit; }
 .deposits { margin: 24px 0 0; padding: 0; list-style: none; }
 .deposits li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 24px; padding: 14px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .deposits li > span { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }

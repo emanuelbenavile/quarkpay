@@ -10,6 +10,8 @@ export { ClaimQueue } from "./claim-queue.ts";
 export { FreeQuota } from "./free-quota.ts";
 export { History } from "./history.ts";
 
+/** Any page can read a payment, so a buyer does not need this one to check it. */
+const PUBLIC = { "access-control-allow-origin": "*" };
 const MAX_BODY = 20_000;
 const MAX_QUESTION = 8_000;
 
@@ -31,6 +33,12 @@ export default {
         });
       }
       if (request.method === "GET" && pathname === "/channels") return json(await env.HISTORY.getByName("all").read());
+      const [, channel] = /^\/payments\/([0-9a-f]{64})$/.exec(pathname) ?? [];
+      if (request.method === "GET" && channel) {
+        const anchor = await env.HISTORY.getByName("all").anchorOf(channel);
+        const payment = anchor && (await env.ANSWER.getByName(anchor).payment(fromHex(channel, 32)!));
+        return payment ? json(payment, 200, PUBLIC) : json({ error: "there is no record of this payment" }, 404, PUBLIC);
+      }
       if (request.method !== "POST") return json({ error: "not found" }, 404);
 
       if (pathname === "/quotes") {
@@ -113,10 +121,10 @@ function isMessage(value: unknown): value is Message {
   return (role === "system" || role === "user" || role === "assistant") && typeof content === "string" && content !== "";
 }
 
-function json(value: unknown, status = 200): Response {
+function json(value: unknown, status = 200, headers = {}): Response {
   const body = JSON.stringify(value, (_, item: unknown) => {
     if (typeof item === "bigint") return item.toString();
     return item instanceof Uint8Array ? toHex(item) : item;
   });
-  return new Response(body, { status, headers: { "content-type": "application/json" } });
+  return new Response(body, { status, headers: { "content-type": "application/json", ...headers } });
 }

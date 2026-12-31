@@ -6,6 +6,7 @@ import { amount, blocksOf, type Channel, links, modelOf, type Snapshot, short, t
 import { explain } from "./errors.ts";
 import { Funds, type Money } from "./funds.tsx";
 import type { Wallet } from "./network.ts";
+import { Payment } from "./payment.tsx";
 import { Link } from "./router.tsx";
 import { median, useRuns } from "./runs.ts";
 import { TakeBack } from "./takeback.tsx";
@@ -24,17 +25,21 @@ const PAGES: Record<string, { title: string; about: string; page: (props: PagePr
   "/console/playground": { title: "Playground", about: "Ask with your own wallet. Every block you pay for is a real payment on testnet.", page: (props) => <Playground {...props} /> },
   "/console/usage": { title: "Usage", about: "What was sold, how much of each deposit was used and what the network charged.", page: Usage },
   "/console/models": { title: "Models", about: "What this provider sells, and the parameters it accepts.", page: Models },
-  "/console/channels": { title: "Channels", about: "One deposit per answer. Every row can be checked on Stellar.", page: Channels },
+  "/console/payments": { title: "Payments", about: "Open one to see how each block was paid, and check it yourself.", page: Payments },
   "/console/api": { title: "API", about: "Use it from your app, or make the five requests yourself.", page: Api },
 };
 
 export function Console({ path }: { path: string }) {
   const { snapshot, error } = useSnapshot();
   const { session, wallet, connect, disconnect } = useWallet();
-  const current = PAGES[path] ?? PAGES["/console"]!;
-  if (session.status !== "in" || !wallet) {
+  // Anyone with its link can open a payment, so it does not ask to sign in.
+  const payment = /^\/console\/payments\/([0-9a-f]{64})$/.exec(path)?.[1];
+  const current = PAGES[payment ? "/console/payments" : path] ?? PAGES["/console"]!;
+  const signedIn = session.status === "in" && wallet ? { session, wallet } : undefined;
+  if (!signedIn && !payment) {
     return <Gate {...(session.status === "out" && session)} connect={connect} />;
   }
+  const trouble = error !== undefined && <p className="notice" role="alert">{explain(error, "en")} The console tries again every few seconds.</p>;
   return (
     <div className="console">
       <Backdrop />
@@ -45,29 +50,35 @@ export function Console({ path }: { path: string }) {
             <Link key={href} href={href} aria-current={current.title === title ? "page" : undefined}>{title}</Link>
           ))}
         </nav>
-        <div className="account">
-          <a href={links.account(wallet.address)} title={wallet.address}>{short(wallet.address)}</a>
-          <button type="button" onClick={disconnect}>Sign out</button>
-        </div>
+        {signedIn && (
+          <div className="account">
+            <a href={links.account(signedIn.wallet.address)} title={signedIn.wallet.address}>{short(signedIn.wallet.address)}</a>
+            <button type="button" onClick={disconnect}>Sign out</button>
+          </div>
+        )}
         <p>Stellar testnet<br /><a href={snapshot && links.contract(snapshot.provider.contract)}>See the contract</a></p>
       </aside>
       <main>
-        <header>
-          <div>
-            <h1>{current.title}</h1>
-            <p>{current.about}</p>
-          </div>
-          {current.page === Overview && <Link href="/console/playground" className="button dark">Open playground</Link>}
-        </header>
-        {error !== undefined && <p className="notice" role="alert">{explain(error, "en")} The console tries again every few seconds.</p>}
-        {!session.testnet && <p className="notice" role="alert">{session.account.name} is on another network. Switch it to Testnet to ask or to take money back.</p>}
-        <Funds key={wallet.address} wallet={wallet} silent={byPrivy(session.account.id)} always={current.title === "Playground"}>
-          {(money) => snapshot ? (
-            <Suspense fallback={<p className="notice">Opening…</p>}>
-              <current.page snapshot={snapshot} wallet={wallet} money={money} />
-            </Suspense>
-          ) : !error && <p className="notice">Reading the network…</p>}
-        </Funds>
+        {payment ? <Payment key={payment} id={payment} snapshot={snapshot}>{trouble}</Payment> : signedIn && (
+          <>
+            <header>
+              <div>
+                <h1>{current.title}</h1>
+                <p>{current.about}</p>
+              </div>
+              {current.page === Overview && <Link href="/console/playground" className="button dark">Open playground</Link>}
+            </header>
+            {trouble}
+            {!signedIn.session.testnet && <p className="notice" role="alert">{signedIn.session.account.name} is on another network. Switch it to Testnet to ask or to take money back.</p>}
+            <Funds key={signedIn.wallet.address} wallet={signedIn.wallet} silent={byPrivy(signedIn.session.account.id)} always={current.title === "Playground"}>
+              {(money) => snapshot ? (
+                <Suspense fallback={<p className="notice">Opening…</p>}>
+                  <current.page snapshot={snapshot} wallet={signedIn.wallet} money={money} />
+                </Suspense>
+              ) : !error && <p className="notice">Reading the network…</p>}
+            </Funds>
+          </>
+        )}
       </main>
     </div>
   );
@@ -163,7 +174,7 @@ function useView({ snapshot, wallet: { address } }: PageProps): [View, ReactNode
   const view = useMemo(() => viewOf(snapshot, period, whose === "mine" ? mine : undefined), [snapshot, period, whose, mine]);
   return [view, (
     <div className="filters">
-      <Choice label="Channels" options={{ mine: "Yours", all: "Everyone" }} value={whose} onChange={setChosen} />
+      <Choice label="Payments" options={{ mine: "Yours", all: "Everyone" }} value={whose} onChange={setChosen} />
       <Choice label="Period" options={PERIODS} value={period} onChange={setPeriod} />
     </div>
   )];
@@ -223,8 +234,8 @@ function Overview({ snapshot, wallet }: PageProps) {
         <Measured />
       </div>
       <section className="panel">
-        <div className="panel-head"><h2>Latest channels</h2><Link href="/console/channels">See all channels</Link></div>
-        <ChannelTable channels={view.channels.slice(0, 6)} snapshot={snapshot} wallet={wallet} />
+        <div className="panel-head"><h2>Latest payments</h2><Link href="/console/payments">See all payments</Link></div>
+        <PaymentTable channels={view.channels.slice(0, 6)} snapshot={snapshot} wallet={wallet} />
       </section>
     </>
   );
@@ -269,7 +280,7 @@ function Usage(props: PageProps) {
         <div className="panel-head"><h2>Deposits used</h2></div>
         {groups.length ? (
           <table>
-            <thead><tr><th>Model</th><th className="number">Channels</th><th className="number">Blocks</th><th className="number">Deposited</th><th className="number">Paid</th><th>Used</th></tr></thead>
+            <thead><tr><th>Model</th><th className="number">Payments</th><th className="number">Blocks</th><th className="number">Deposited</th><th className="number">Paid</th><th>Used</th></tr></thead>
             <tbody>
               {groups.map(({ name, channels }) => {
                 const deposit = sum(channels, (channel) => channel.deposit);
@@ -287,7 +298,7 @@ function Usage(props: PageProps) {
               })}
             </tbody>
           </table>
-        ) : <p className="nothing">Nobody opened a channel in this period.</p>}
+        ) : <p className="nothing">Nobody paid for an answer in this period.</p>}
       </section>
       <section className="panel">
         <div className="panel-head"><h2>What Stellar charged</h2></div>
@@ -319,16 +330,18 @@ function Meter({ part, whole, text }: { part: number; whole: number; text: strin
 
 const STATES: Record<State, string> = { open: "Open", used: "Used in full", refundable: "Can be recovered", returned: "Returned" };
 
-function ChannelTable({ channels, snapshot, wallet }: PageProps & { channels: Channel[] }) {
-  if (!channels.length) return <p className="nothing">No channels here yet. <Link href="/console/playground">Ask something in the playground</Link> to open one.</p>;
+function PaymentTable({ channels, snapshot, wallet }: PageProps & { channels: Channel[] }) {
+  const runs = useRuns();
+  if (!channels.length) return <p className="nothing">Your payments will show up here. <Link href="/console/playground">Ask your first question</Link></p>;
   return (
     <div className="scroll">
       <table>
-        <thead><tr><th>Channel</th><th>Model</th><th>State</th><th>Blocks paid</th><th className="number">Deposit, USDC</th><th className="number">Paid, USDC</th><th>Opened</th></tr></thead>
+        <thead><tr><th>Payment</th><th>Question</th><th>Model</th><th>State</th><th>Blocks paid</th><th className="number">Deposit, USDC</th><th className="number">Paid, USDC</th><th>Opened</th></tr></thead>
         <tbody>
           {channels.map((channel) => (
             <tr key={channel.id}>
-              <td><a href={links.tx(channel.claims.at(-1)?.tx ?? channel.openTx)} title={channel.id}>{short(channel.id)}</a></td>
+              <td><Link href={`/console/payments/${channel.id}`} title={channel.id}>{channel.id.slice(0, 4)}</Link></td>
+              <td><Asked texts={runs.flatMap((run) => (run.channel === channel.id && run.text) || [])} /></td>
               <td>{modelOf(channel, snapshot.provider)?.name ?? "Other provider"}</td>
               <td><span className={`state ${channel.state}`}>{STATES[channel.state]}</span>
                 {channel.state === "refundable" && channel.buyer === wallet.address && <TakeBack channel={channel.id} contract={snapshot.provider.contract} wallet={wallet} lang="en" busy="Sign it in your wallet" />}
@@ -345,9 +358,15 @@ function ChannelTable({ channels, snapshot, wallet }: PageProps & { channels: Ch
   );
 }
 
+/** Only the browser that asked knows it. A deposit can pay for several questions. */
+function Asked({ texts: [last, ...rest] }: { texts: string[] }) {
+  if (!last) return <span className="note">Private</span>;
+  return <><span className="question" title={last}>{last}</span>{rest.length > 0 && <span className="note"> and {rest.length} more</span>}</>;
+}
+
 const PAGE = 25;
 
-function Channels({ snapshot, wallet }: PageProps) {
+function Payments({ snapshot, wallet }: PageProps) {
   const [whose, setWhose] = useState<"all" | "mine">("all");
   const [state, setState] = useState<State | "all">("all");
   const [count, setCount] = useState(PAGE);
@@ -355,11 +374,11 @@ function Channels({ snapshot, wallet }: PageProps) {
   return (
     <>
       <div className="filters">
-        <Choice label="Channels" options={{ mine: "Yours", all: "Everyone" }} value={whose} onChange={(next) => { setWhose(next); setCount(PAGE); }} />
+        <Choice label="Payments" options={{ mine: "Yours", all: "Everyone" }} value={whose} onChange={(next) => { setWhose(next); setCount(PAGE); }} />
         <Choice label="State" options={{ all: "All", ...STATES }} value={state} onChange={(next) => { setState(next); setCount(PAGE); }} />
       </div>
       <section className="panel">
-        <ChannelTable channels={channels.slice(0, count)} snapshot={snapshot} wallet={wallet} />
+        <PaymentTable channels={channels.slice(0, count)} snapshot={snapshot} wallet={wallet} />
         {channels.length > count && <button type="button" className="quiet" onClick={() => setCount(count + PAGE)}>Show {Math.min(PAGE, channels.length - count)} more</button>}
       </section>
     </>

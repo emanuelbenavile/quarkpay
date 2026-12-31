@@ -289,7 +289,7 @@ test("it collects 30 seconds before the deadline, also when the buyer never come
   assert.deepEqual(world.sent.at(-1), { name: "claim", blocks: 3 });
 });
 
-test("a claim that fails is tried again, and everything is deleted at the deadline", async () => {
+test("a claim that fails is tried again, and only the record of the payment stays after the deadline", async () => {
   const world = new World();
   const { anchor, order, send, pay } = await rawChannel(world);
   await (await send(order(1, 1, "1 block"))).next();
@@ -298,7 +298,7 @@ test("a claim that fails is tried again, and everything is deleted at the deadli
   await world.advance(SECONDS * 1_000 - 1);
   assert.deepEqual(world.sent.at(-1), { name: "claim", blocks: 1 });
   await world.advance(1_000);
-  assert.deepEqual(world.storedIn(anchor), []);
+  assert.deepEqual(world.storedIn(anchor), ["kept", "signature:0001"]);
 });
 
 test("nothing is written or sold in the last 30 seconds", async () => {
