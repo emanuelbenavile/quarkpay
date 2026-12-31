@@ -48,6 +48,19 @@ export class History extends DurableObject<Env> {
     return { as_of: this.ctx.storage.kv.get<number>("as_of") ?? 0, events };
   }
 
+  /** The anchor that a channel was opened with, even if the contract already deleted it. */
+  async anchorOf(channel: string): Promise<string | undefined> {
+    const find = () => this.ctx.storage.sql
+      .exec<{ data: string }>("SELECT data FROM events WHERE channel = ? AND type = 'opened'", channel)
+      .toArray()[0];
+    let opened = find();
+    if (!opened && Date.now() - this.#syncedAt > FRESH_MS) {
+      await this.sync();
+      opened = find();
+    }
+    return opened && (JSON.parse(opened.data) as { anchor: string }).anchor;
+  }
+
   /** Visitors who arrive together share one read of the network. */
   sync(): Promise<void> {
     this.#syncing ??= this.#copyEvents()

@@ -164,7 +164,7 @@ export function Ask({ wallet, provider, lang, parameters = false, balance, onMov
       if (stop.current === mine) setPurchase(next);
     }, channels.current);
     if (last?.channel) {
-      saveRun({ channel: last.channel, question: last.question, model, at: Math.floor(Date.now() / 1_000), firstBlockMs: last.firstBlockMs, keyMs: last.keyMs });
+      saveRun({ channel: last.channel, question: last.question, text: content, model, at: Math.floor(Date.now() / 1_000), firstBlockMs: last.firstBlockMs, keyMs: last.keyMs });
     }
   };
 
@@ -212,12 +212,12 @@ export function Ask({ wallet, provider, lang, parameters = false, balance, onMov
           <p className="note">{available !== undefined ? t.same(usdc(available, lang)) : (missing && !busy ? t.missing : t.most)(usdc(price * BigInt(channelBlocks), lang))}</p>
         </div>
       </form>
-      {purchase && <Result key={asked} {...{ purchase, late, wallet, provider, lang, onMoved }} />}
+      {purchase && <Result key={asked} {...{ purchase, late, wallet, provider, lang, onMoved }} linked={parameters} />}
     </div>
   );
 }
 
-function Result({ purchase, late, wallet, provider, lang, onMoved }: { purchase: Purchase; late: boolean } & Pick<AskProps, "wallet" | "provider" | "lang" | "onMoved">) {
+function Result({ purchase, late, linked, wallet, provider, lang, onMoved }: { purchase: Purchase; late: boolean; linked?: boolean } & Pick<AskProps, "wallet" | "provider" | "lang" | "onMoved">) {
   const t = TEXT[lang];
   const { stage, channel, opened, blocks, maxBlocks, price, channelBlocks = 0, channelOpened = 0 } = purchase;
   const over = stage === "finished" || stage === "failed";
@@ -290,6 +290,8 @@ function Result({ purchase, late, wallet, provider, lang, onMoved }: { purchase:
               : <dd><button type="button" className="quiet" disabled={back.busy} onClick={takeBack}>{back.busy ? t.recovering : t.recover}</button></dd>)}
             {back.tx && <dd><a href={links.tx(back.tx)} target="_blank" rel="noreferrer">{t.see}</a></dd>}
             {back.error && <dd role="alert">{back.error}</dd>}
+            {/* In another tab, because leaving this page forgets the key that signs. */}
+            {linked && channelOpened > 0 && <dd className="see"><a href={`/console/payments/${channel}`} target="_blank" rel="noreferrer">See this payment</a></dd>}
           </div>
         </dl>
       )}

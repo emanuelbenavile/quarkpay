@@ -32,6 +32,8 @@ interface Sale {
   channel: Uint8Array;
   sessionKey: Uint8Array;
 }
+/** What stays public after the deadline, next to the signature of every paid block. */
+type Kept = Pick<Sale, "quote" | "channel">;
 interface Voucher {
   blocks: number;
   signature: Uint8Array;
@@ -67,6 +69,22 @@ export type Refusal = {
   unpaid?: { block: number; sealed: Uint8Array };
 };
 
+/** Everything here can be read by anybody with the link, so it never has the question or a block. */
+export interface Payment {
+  channel: Uint8Array;
+  provider: string;
+  model: string;
+  price_per_block: string;
+  max_blocks: number;
+  deposit: string;
+  anchor: Uint8Array;
+  deadline: number;
+  /** Only the blocks that were paid. */
+  blocks: { block: number; signature: Uint8Array; key: Uint8Array }[];
+}
+
+/** How long the record of a payment can be read after the deadline. */
+const KEPT_MS = 30 * 24 * 60 * 60 * 1_000;
 /** How long without payments before the provider collects what it has. */
 const QUIET_MS = 120_000;
 const NOT_STARTED = "this answer has not started";
@@ -179,6 +197,7 @@ export class Answer extends DurableObject<Env> {
     // Nothing waits from here on, so the turn is still there. The same voucher may have come twice.
     if (blocks > this.#paid()) {
       this.#store.put<Voucher>("voucher", { blocks, signature, receivedAt: Date.now() });
+      this.#store.put(signatureName(blocks), signature);
       if (last) this.#end({ blocks: blocks + 1 - (this.#store.get<Asked>("asked")?.first ?? 1) });
       else void this.#seal();
     }
@@ -227,15 +246,52 @@ export class Answer extends DurableObject<Env> {
     if (this.#store.get<Sale>("sale")) this.#store.put("claimed", Math.max(blocks, this.#store.get<number>("claimed") ?? 0));
   }
 
-  /** Deletes everything at the deadline. */
+  /**
+   * How the answers of this channel were paid. It changes nothing. The key of a block
+   * that is not paid would open it for free, so the list comes from the saved signatures.
+   */
+  async payment(channel: Uint8Array): Promise<Payment | undefined> {
+    const kept = this.#store.get<Sale>("sale") ?? this.#store.get<Kept>("kept");
+    if (!kept || toHex(kept.channel) !== toHex(channel)) return undefined;
+    const { quote } = kept;
+    const signatures = [...this.#store.list<Uint8Array>({ prefix: "signature:" })];
+    const lastKey = await lastKeyOf(this.env, quote);
+    return {
+      channel: kept.channel,
+      provider: providerAddress(this.env),
+      model: quote.model,
+      price_per_block: quote.price_per_block,
+      max_blocks: quote.max_blocks,
+      deposit: String(BigInt(quote.price_per_block) * BigInt(quote.max_blocks)),
+      anchor: anchorOf(lastKey, quote.max_blocks),
+      deadline: quote.deadline,
+      blocks: signatures.map(([name, signature]) => {
+        const block = Number(name.slice("signature:".length));
+        return { block, signature, key: keyOf(lastKey, quote.max_blocks, block) };
+      }),
+    };
+  }
+
+  /** At the deadline only the record of what was paid stays, and later that goes too. */
   override async alarm(): Promise<void> {
     const sale = this.#store.get<Sale>("sale");
-    if (!sale) return;
+    if (!sale) {
+      const kept = this.#store.get<Kept>("kept");
+      if (!kept) return;
+      const until = kept.quote.deadline * 1_000 + KEPT_MS;
+      return Date.now() < until ? this.ctx.storage.setAlarm(until) : this.ctx.storage.deleteAll();
+    }
     if (Date.now() < sale.quote.deadline * 1_000) return this.ctx.storage.setAlarm(sale.quote.deadline * 1_000);
     const claimed = this.#store.get<number>("claimed") ?? 0;
     if (this.#paid() > claimed) this.#log("lost", { voucher: this.#paid(), claimed });
     this.#draft = undefined;
-    await this.ctx.storage.deleteAll();
+    const { quote, channel } = sale;
+    if ([...this.#store.list({ prefix: "signature:" })].length === 0) await this.ctx.storage.deleteAll();
+    else {
+      for (const [name] of [...this.#store.list()]) if (!name.startsWith("signature:")) this.#store.delete(name);
+      this.#store.put<Kept>("kept", { quote, channel });
+      await this.ctx.storage.setAlarm(quote.deadline * 1_000 + KEPT_MS);
+    }
     this.#wake();
   }
 
@@ -342,4 +398,5 @@ export class Answer extends DurableObject<Env> {
   }
 }
 
+const signatureName = (block: number) => `signature:${String(block).padStart(4, "0")}`;
 const blockName = (block: number) => `block:${String(block).padStart(4, "0")}`;

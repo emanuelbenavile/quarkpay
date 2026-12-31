@@ -76,6 +76,9 @@ export class World {
   /** Runs before the model writes each block. */
   writing: (block: number) => void | Promise<void> = () => {};
   #channels = new Map<string, Channel>();
+  /** By channel. Events stay when the contract deletes a channel. */
+  #opened = new Map<string, string>();
+  #anchorOf = async (channel: string) => this.#opened.get(channel);
   #objects = new Map<string, { make: () => any; live: any; stored: Map<string, unknown>; alarm?: number }>();
   #env: any;
 
@@ -88,7 +91,7 @@ export class World {
     this.#env = {
       world: this, NETWORK_PASSPHRASE: PASSPHRASE, TOKEN, QUOTE_SECRET: "test", REQUESTS: allowed, VISITORS: allowed,
       ANSWER: this.#namespace("answer", Answer), CLAIM_QUEUE: this.#namespace("queue", ClaimQueue),
-      FREE_QUOTA: this.#namespace("quota", FreeQuota), AI: { run: this.#model },
+      FREE_QUOTA: this.#namespace("quota", FreeQuota), HISTORY: { getByName: () => ({ anchorOf: this.#anchorOf }) }, AI: { run: this.#model },
     };
     Object.assign(globalThis, { world: this, fetch: this.fetch });
   }
@@ -164,6 +167,7 @@ export class World {
   open(terms: Terms): Uint8Array {
     const id = new Uint8Array(32).fill(this.#channels.size + 1);
     const plain = { ...terms, session_key: new Uint8Array(terms.session_key), anchor: new Uint8Array(terms.anchor) };
+    this.#opened.set(toHex(id), toHex(plain.anchor));
     this.#channels.set(toHex(id), { terms: plain, last_key: plain.anchor, claimed_blocks: 0 });
     this.sent.push({ name: "open", blocks: terms.max_blocks });
     return id;
@@ -217,7 +221,7 @@ export class World {
       get: (key: string) => structuredClone(stored.get(key)),
       put: (key: string, value: unknown) => void stored.set(key, structuredClone(value)),
       delete: (key: string) => stored.delete(key),
-      list: ({ prefix }: { prefix: string }) =>
+      list: ({ prefix = "" }: { prefix?: string } = {}) =>
         [...stored].filter(([key]) => key.startsWith(prefix)).sort(([a], [b]) => (a < b ? -1 : 1)),
     };
     const object: { make: () => any; live: any; stored: Map<string, unknown>; alarm?: number } = {

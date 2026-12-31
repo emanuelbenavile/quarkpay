@@ -120,6 +120,10 @@ const { answer: pending } = await ask(quiet.path, quiet.orderOf("And then?", 2, 
 assert.deepEqual(pending, { error: "the last block is not paid", unpaid: { block: 2, sealed: unpaid } });
 console.log("A new question is refused with the block to pay for first");
 
+const { answer: halfPaid } = await ask(`/payments/${toHex(quiet.id)}`);
+assert.deepEqual(halfPaid.blocks.map(({ block }: { block: number }) => block), [1]);
+console.log("Its public record has the key of block 1 and nothing of block 2");
+
 console.log("\n2. The buyer pays every block");
 const full = await buy(models[0], "Explain in 150 words how a vending machine decides to release a snack.", 4);
 await refuses(/not started/, 409, `${full.path}/vouchers`, full.voucher(1));
@@ -145,6 +149,15 @@ assert.deepEqual(again, sealed);
 console.log("Asking again returns the same blocks, without running the model");
 const second = await openFor({ quote: full.order.quote, anchor: full.anchor }, "Hello");
 await refuses(/already has a channel/, 409, second.path, second.order);
+
+const { answer: record } = await ask(`/payments/${toHex(full.id)}`);
+assert.equal(record.blocks.length, sealed.length);
+for (const { block, signature, key: given } of record.blocks) {
+  assert.equal(toHex(hashTimes(fromHex(given, 32)!, block)), full.anchor);
+  assert.equal(signature, full.voucher(block).signature);
+}
+const site = process.env.SITE_URL ?? "http://localhost:5173";
+console.log(`Its public record matches the ${sealed.length} payments\n  ${site}/console/payments/${toHex(full.id)}`);
 
 console.log(`One claim for ${sealed.length} blocks, on chain ${await waitForClaim(full.id, sealed.length, SECONDS)} s later`);
 await waitForClaim(quiet.id, 1, SECONDS);
