@@ -3,6 +3,7 @@ import { openBlock } from "../../protocol/block.ts";
 import { calls, ContractError, type Channel, type Terms } from "../../protocol/channel.ts";
 import { fromHex, toHex } from "../../protocol/hex.ts";
 import { hashTimes } from "../../protocol/keychain.ts";
+import { contentHash, signQuestion } from "../../protocol/question.ts";
 import { signVoucher } from "../../protocol/voucher.ts";
 import type { Provider } from "./data.ts";
 import { Rejected } from "./errors.ts";
@@ -18,16 +19,27 @@ export interface Block {
 export interface Purchase {
   stage: "quoting" | "opening" | "answering" | "finished" | "failed";
   channel?: string;
+  /** The channel was already open, so this answer sent no transaction. */
+  reused?: boolean;
   openTx?: string;
   price: bigint;
+  /** Most blocks this answer can have. */
   maxBlocks: number;
+  /** Blocks that the deposit of the channel pays for. */
+  channelBlocks?: number;
+  /** Blocks opened in the channel, with the answers before this one. */
+  channelOpened?: number;
+  /** The number of this question in the channel. */
+  question?: number;
   /** Unix seconds. */
   deadline?: number;
   blocks: Block[];
   /** Blocks opened, which are the ones paid. */
   opened: number;
-  /** Vouchers signed: the most the provider can collect. */
+  /** Vouchers signed for this purchase, `carried` too: the most it can cost. */
   signed: number;
+  /** The end of the answer before this one, which had to be paid for to go on. */
+  carried?: string;
   /** The AI kept a key, so the page is looking for it on the network. */
   searching?: boolean;
   stopped?: boolean;
@@ -42,16 +54,63 @@ export interface Request {
   /** Where the provider answers. This same website when it is not given. */
   server?: string;
   model: string;
+  /** Most blocks of the answer. */
   maxBlocks: number;
-  /** How long the provider has to answer and to collect. */
+  /** Blocks to deposit for if a channel has to be opened. Just this answer when it is not given. */
+  channelBlocks?: number;
+  /** Most vouchers to sign, with the one that a stopped answer may have left pending. */
+  budget?: number;
+  /** How long a new channel lasts. What is left in it comes back after that. */
   seconds: number;
   messages: { role: "system" | "user" | "assistant"; content: string }[];
   temperature?: number;
+  /** Runs before a channel is opened, with the deposit it needs. */
+  prepare?: (deposit: bigint) => Promise<void>;
 }
 
-interface Quote { quote: { price_per_block: string; max_blocks: number; deadline: number }; anchor: string }
+interface Quote { price_per_block: string; max_blocks: number; deadline: number }
+
+/**
+ * A channel that can take more questions. The key that signs lives only in memory: when
+ * it is lost the channel takes no more questions, and what is left in it comes back at
+ * its deadline.
+ */
+export interface OpenChannel {
+  id: Uint8Array;
+  buyer: string;
+  contract: string;
+  server: string;
+  model: string;
+  quote: Quote;
+  anchor: Uint8Array;
+  session: Keypair;
+  openTx?: string;
+  /** Questions asked, to number the next one. */
+  questions: number;
+  /** Blocks opened, and the key of the last one. */
+  opened: number;
+  lastKey: Uint8Array;
+  signed: number;
+  /** A block that came and was not paid. The next answer starts after it. */
+  unpaid?: { block: number; sealed: string };
+  /** An answer is using it. */
+  busy: boolean;
+}
 
 const TRIES = 4;
+/** A channel with less time than this takes no more questions. */
+const MIN_SECONDS = 120;
+
+/** The provider said no. Asking for the same again would not change it. */
+class Refused extends Error {
+  readonly status: number;
+  readonly unpaid: OpenChannel["unpaid"];
+  constructor(message: string, status: number, unpaid?: OpenChannel["unpaid"]) {
+    super(message);
+    this.status = status;
+    this.unpaid = unpaid;
+  }
+}
 
 /** Every request here can be repeated, so a lost connection is tried again. */
 async function post(path: string, body: unknown): Promise<Response> {
@@ -67,18 +126,23 @@ async function post(path: string, body: unknown): Promise<Response> {
       continue;
     }
     if (response.ok) return response;
-    const { error } = (await response.json().catch(() => ({}))) as { error?: string };
-    throw new Error(error ?? `The AI answered ${response.status}`);
+    const { error, unpaid } = (await response.json().catch(() => ({}))) as { error?: string; unpaid?: OpenChannel["unpaid"] };
+    throw new Refused(error ?? `The AI answered ${response.status}`, response.status, unpaid);
   }
 }
 
-async function* lines(body: ReadableStream<Uint8Array>): AsyncGenerator<unknown> {
+/** The JSON objects of an answer. The provider waits for each payment, so whoever stops paying has to `leave`. */
+async function* lines(body: ReadableStream<Uint8Array>, leave: AbortSignal): AsyncGenerator<unknown> {
   const reader = body.getReader();
+  const cancel = () => void reader.cancel().catch(() => undefined);
+  leave.addEventListener("abort", cancel);
+  if (leave.aborted) cancel();
   const decoder = new TextDecoder();
   let rest = "";
   try {
     for (;;) {
       const { done, value } = await reader.read();
+      if (leave.aborted) return;
       rest += done ? "\n" : decoder.decode(value, { stream: true });
       const found = rest.split("\n");
       rest = found.pop() ?? "";
@@ -86,6 +150,7 @@ async function* lines(body: ReadableStream<Uint8Array>): AsyncGenerator<unknown>
       if (done) return;
     }
   } finally {
+    leave.removeEventListener("abort", cancel);
     // Also when nobody wants the rest of the answer.
     await reader.cancel().catch(() => undefined);
   }
@@ -111,107 +176,229 @@ export async function recover(wallet: Wallet, contract: string, channel: string)
   }
 }
 
+/** A free channel where the answer fits. */
+export function findChannel(
+  channels: OpenChannel[], { wallet, provider, server = "", model, maxBlocks }: Pick<Request, "wallet" | "provider" | "server" | "model" | "maxBlocks">,
+): OpenChannel | undefined {
+  const now = Date.now() / 1_000;
+  const price = provider.models.find(({ id }) => id === model)?.price_per_block;
+  return channels.find(({ busy, buyer, contract, quote, opened, unpaid, ...one }) =>
+    !busy && buyer === wallet.address && contract === provider.contract && one.server === server && one.model === model
+    && quote.price_per_block === price && quote.deadline - now >= MIN_SECONDS
+    && quote.max_blocks - opened - (unpaid ? 1 : 0) >= maxBlocks);
+}
+
+function drop(channels: OpenChannel[], channel: OpenChannel): void {
+  const index = channels.indexOf(channel);
+  if (index >= 0) channels.splice(index, 1);
+}
+
+async function openChannel(request: Request, price: string, change: (part: Partial<Purchase>) => void): Promise<OpenChannel> {
+  const { wallet, provider, server = "", model, maxBlocks, seconds } = request;
+  const channelBlocks = Math.max(maxBlocks, Math.min(request.channelBlocks ?? maxBlocks, provider.max_channel_blocks));
+  change({ stage: "quoting" });
+  const quoted = await post(`${server}/quotes`, { model, max_blocks: channelBlocks, seconds });
+  const { quote, anchor: anchorHex } = (await quoted.json()) as { quote: Quote; anchor: string };
+  if (quote.price_per_block !== price || quote.max_blocks !== channelBlocks) {
+    throw new Error("The quote does not match the price shown, so nothing was paid");
+  }
+  const anchor = fromHex(anchorHex, 32);
+  if (!anchor) throw new Error("The quote is not valid, so nothing was paid");
+  const session = Keypair.random();
+  const terms: Terms = {
+    buyer: wallet.address,
+    provider: provider.provider,
+    token: provider.token,
+    session_key: session.rawPublicKey(),
+    anchor,
+    price_per_block: BigInt(quote.price_per_block),
+    max_blocks: quote.max_blocks,
+    deadline: BigInt(quote.deadline),
+  };
+  await request.prepare?.(terms.price_per_block * BigInt(channelBlocks));
+  change({ stage: "opening", deadline: quote.deadline });
+  let openTx: string | undefined;
+  const opened = await call(wallet, calls.open(provider.contract, terms), (hash) => {
+    openTx = hash;
+    change({ openTx });
+  });
+  return {
+    id: new Uint8Array(opened.value as Uint8Array), buyer: wallet.address, contract: provider.contract, server, model, quote, anchor,
+    session, ...(openTx && { openTx }), questions: 0, opened: 0, lastKey: anchor, signed: 0, busy: true,
+  };
+}
+
 /**
- * Buys one answer. Blocks are shown as they come and paid in order: a voucher is
- * signed only after the block before it opened, so at most one block is at risk.
+ * Buys one answer, in one of `channels` if it fits there and in a new one if not.
+ * Blocks are paid in order: a voucher is signed only after the block before it opened,
+ * so at most one block is at risk.
  */
-export async function buy(request: Request, stop: AbortSignal, onChange: (purchase: Purchase) => void): Promise<void> {
-  const { wallet, provider, server = "", model, messages, temperature } = request;
+export async function buy(
+  request: Request, stop: AbortSignal, onChange: (purchase: Purchase) => void, channels: OpenChannel[] = [],
+): Promise<void> {
+  // The temperature is always sent, because the signature covers it.
+  const { wallet, provider, server = "", model, messages, temperature = 0.6, budget = Infinity } = request;
+  const price = provider.models.find(({ id }) => id === model)?.price_per_block;
   let purchase: Purchase = {
-    stage: "quoting", price: 0n, maxBlocks: request.maxBlocks, blocks: [], opened: 0, signed: 0, keyMs: [],
+    stage: "quoting", price: BigInt(price ?? 0), maxBlocks: request.maxBlocks, blocks: [], opened: 0, signed: 0, keyMs: [],
   };
   const change = (part: Partial<Purchase>) => {
     purchase = { ...purchase, ...part };
     onChange(purchase);
   };
-  change({});
 
-  try {
-    const quoted = await post(`${server}/quotes`, { model, max_blocks: request.maxBlocks, seconds: request.seconds });
-    const { quote, anchor } = (await quoted.json()) as Quote;
-    const listed = provider.models.find(({ id }) => id === model);
-    if (quote.price_per_block !== listed?.price_per_block || quote.max_blocks !== request.maxBlocks) {
-      throw new Error("The quote does not match the price shown, so nothing was paid");
+  /** Pays for a block and opens it. With `last`, the provider writes nothing else of that answer. */
+  const open = async (channel: OpenChannel, block: number, sealed: string, last = false): Promise<string> => {
+    const { id, quote, session, anchor } = channel;
+    const signature = toHex(signVoucher(session, PASSPHRASE, provider.contract, id, block));
+    if (block > channel.signed) {
+      channel.signed = block;
+      change({ signed: purchase.signed + 1 });
     }
-    const anchorBytes = fromHex(anchor, 32);
-    if (!anchorBytes) throw new Error("The quote is not valid, so nothing was paid");
-    const session = Keypair.random();
-    const terms: Terms = {
-      buyer: wallet.address,
-      provider: provider.provider,
-      token: provider.token,
-      session_key: session.rawPublicKey(),
-      anchor: anchorBytes,
-      price_per_block: BigInt(quote.price_per_block),
-      max_blocks: quote.max_blocks,
-      deadline: BigInt(quote.deadline),
+    const ask = async () => {
+      const response = await post(`${server}/answers/${toHex(anchor)}/vouchers`, { blocks: block, signature, last });
+      return fromHex(((await response.json()) as { key?: string }).key, 32);
     };
-    change({ stage: "opening", price: terms.price_per_block, deadline: quote.deadline });
-    const opened = await call(wallet, calls.open(provider.contract, terms), (openTx) => change({ openTx }));
-    const id = new Uint8Array(opened.value as Uint8Array);
-    const channel = toHex(id);
-    change({ stage: "answering", channel });
+    const isNext = (candidate?: Uint8Array) => candidate && toHex(hashTimes(candidate, 1)) === toHex(channel.lastKey);
+    let key = await ask().catch(() => undefined);
+    if (!isNext(key)) {
+      // It has the voucher and gave no good key. To collect, it has to publish it.
+      change({ searching: true });
+      while (!isNext(key)) {
+        if (Date.now() / 1_000 > quote.deadline) throw new Error("The AI never gave the key, and it was not paid for it");
+        await pause(5_000);
+        key = await publishedKey(wallet.address, provider.contract, id, block).catch(() => undefined);
+        if (!isNext(key)) key = await ask().catch(() => undefined);
+      }
+      change({ searching: false });
+    }
+    channel.lastKey = key!;
+    channel.opened = block;
+    delete channel.unpaid;
+    change({ channelOpened: block });
+    try {
+      return await openBlock(key!, anchor, block, fromHex(sealed, sealed.length / 2)!);
+    } catch (error) {
+      // The key is good and the text is not. This provider gets no more questions here.
+      drop(channels, channel);
+      throw error;
+    }
+  };
 
-    const asked = performance.now();
-    const answer = await post(`${server}/answers/${anchor}`, { quote, channel, messages, temperature });
-    const path = `${server}/answers/${anchor}/vouchers`;
-    let previous = anchorBytes;
-
-    const open = async (n: number, sealed: string) => {
-      const started = performance.now();
-      const signature = toHex(signVoucher(session, PASSPHRASE, provider.contract, id, n));
-      change({ signed: n });
-      let key: Uint8Array | undefined;
+  /** Sends the question. If the answer before it left a block unpaid, that block is paid first. */
+  const ask = async (channel: OpenChannel): Promise<Response> => {
+    const payLast = async ({ block, sealed }: NonNullable<OpenChannel["unpaid"]>) =>
+      change({ carried: await open(channel, block, sealed, true) });
+    if (channel.unpaid) await payLast(channel.unpaid);
+    for (let again = false; ; again = true) {
+      const blocks = Math.min(request.maxBlocks, budget - purchase.signed, channel.quote.max_blocks - channel.opened);
+      if (blocks < 1) throw new Refused("the channel does not have that many blocks left", 409);
+      const question = { number: ++channel.questions, first: channel.opened + 1, blocks, content: contentHash(model, messages, temperature) };
+      change({ maxBlocks: blocks, question: question.number });
       try {
-        const response = (await (await post(path, { blocks: n, signature })).json()) as { key?: string };
-        key = fromHex(response.key, 32);
-      } catch {
-        key = undefined;
+        return await post(`${server}/answers/${toHex(channel.anchor)}`, {
+          quote: channel.quote, channel: toHex(channel.id), number: question.number, first_block: question.first, max_blocks: blocks,
+          messages, temperature, signature: toHex(signQuestion(channel.session, PASSPHRASE, provider.contract, channel.id, question)),
+        });
+      } catch (error) {
+        // Its last block got lost on the way. Any other number would charge for blocks that never came.
+        if (again || !(error instanceof Refused) || error.unpaid?.block !== channel.opened + 1) throw error;
+        await payLast(error.unpaid);
       }
-      const isNext = (candidate?: Uint8Array) => candidate && toHex(hashTimes(candidate, 1)) === toHex(previous);
-      if (!isNext(key)) {
-        // It has the voucher and gave no good key. To collect, it has to publish it.
-        change({ searching: true });
-        while (!isNext(key)) {
-          if (Date.now() / 1_000 > quote.deadline) throw new Error("The AI never gave the key, and it was not paid for it");
-          await pause(5_000);
-          key = await publishedKey(wallet.address, provider.contract, id, n).catch(() => undefined);
-        }
-        change({ searching: false });
-      }
-      const text = await openBlock(key!, anchorBytes, n, fromHex(sealed, sealed.length / 2)!);
-      previous = key!;
-      change({
-        opened: n,
-        keyMs: [...purchase.keyMs, performance.now() - started],
-        blocks: purchase.blocks.map((block, index) => (index === n - 1 ? { ...block, text } : block)),
-      });
-    };
+    }
+  };
 
+  let channel: OpenChannel | undefined;
+  try {
+    change({});
+    if (!price) throw new Error("The quote does not match the price shown, so nothing was paid");
+    const now = Date.now() / 1_000;
+    for (const old of channels.filter(({ busy, quote }) => !busy && quote.deadline <= now)) drop(channels, old);
+    // Taken before anything waits, so two answers never share a channel.
+    channel = findChannel(channels, request);
+    if (channel) channel.busy = true;
+    let answer: Response | undefined;
+    let asked = 0;
+    while (!answer) {
+      const reused = channel !== undefined;
+      if (!channel) {
+        channel = await openChannel(request, price, change);
+        channels.push(channel);
+      }
+      const { quote, openTx, opened } = channel;
+      change({
+        stage: "answering", channel: toHex(channel.id), reused, ...(openTx && { openTx }),
+        deadline: quote.deadline, channelBlocks: quote.max_blocks, channelOpened: opened,
+      });
+      // The channel is there for the next question.
+      if (stop.aborted) return change({ stage: "finished", stopped: true });
+      asked = performance.now();
+      try {
+        answer = await ask(channel);
+      } catch (error) {
+        const refused = error instanceof Refused && (error.status === 409 || error.status === 422);
+        if (!reused || !refused || stop.aborted) throw error;
+        drop(channels, channel);
+        channel = undefined;
+      }
+    }
+
+    const current = channel!;
+    const first = current.opened + 1;
     let paying = Promise.resolve();
     let failure: unknown;
+    const failed = new AbortController();
     let ended = false;
-    for await (const line of lines(answer.body!)) {
-      const { block, sealed, end } = line as { block?: number; sealed?: string; end?: { blocks: number; error?: string } };
-      if (end) {
-        ended = true;
-        if (end.error) failure ??= new Error(end.error);
-      } else if (block && sealed) {
-        change({
-          firstBlockMs: purchase.firstBlockMs ?? performance.now() - asked,
-          blocks: [...purchase.blocks, { sealed }],
-        });
-        paying = paying.then(() => {
-          if (!stop.aborted && !failure) return open(block, sealed);
-        }).catch((error: unknown) => { failure ??= error; });
+    let endError: string | undefined;
+    try {
+      for await (const line of lines(answer.body!, AbortSignal.any([stop, failed.signal]))) {
+        const { block, sealed, end } = line as { block?: number; sealed?: string; end?: { blocks: number; error?: string } };
+        if (end) {
+          ended = true;
+          // What came before the error is still good, so it is paid and opened.
+          endError = end.error;
+        } else if (block && sealed) {
+          const index = purchase.blocks.length;
+          if (block !== first + index || index >= purchase.maxBlocks) {
+            failure ??= new Error("The AI sent a block that was not asked for");
+            drop(channels, current);
+            break;
+          }
+          change({
+            firstBlockMs: purchase.firstBlockMs ?? performance.now() - asked,
+            blocks: [...purchase.blocks, { sealed }],
+          });
+          paying = paying.then(async () => {
+            if (stop.aborted || failure) {
+              current.unpaid ??= { block, sealed };
+              return;
+            }
+            const started = performance.now();
+            const text = await open(current, block, sealed);
+            change({
+              opened: index + 1,
+              keyMs: [...purchase.keyMs, performance.now() - started],
+              blocks: purchase.blocks.map((one, position) => (position === index ? { ...one, text } : one)),
+            });
+          }).catch((error: unknown) => {
+            failure ??= error;
+            failed.abort();
+          });
+        }
+        if (stop.aborted || failure) break;
       }
-      if (stop.aborted || failure) break;
+    } catch (error) {
+      // The connection was cut. A payment may still be on its way, and the channel is busy until it ends.
+      failure ??= error;
     }
     await paying;
     if (failure) throw failure;
+    if (endError) throw new Error(endError);
     if (!ended && !stop.aborted) throw new Error("The AI stopped before finishing");
     change({ stage: "finished", stopped: purchase.opened < purchase.blocks.length || (stop.aborted && !ended) });
   } catch (error) {
     change({ stage: "failed", searching: false, error });
+  } finally {
+    if (channel) channel.busy = false;
   }
 }

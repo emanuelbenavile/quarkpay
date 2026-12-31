@@ -66,6 +66,16 @@ test("the budget never lets more than the cap be signed", () => {
   assert.equal(budget.hold(5, 3n), 1);
 });
 
+test("a deposit only counts what no other answer can still spend", () => {
+  const budget = new Budget(10n);
+  const held = budget.hold(3, 2n);
+  assert.equal(budget.fits(2n), 2);
+  assert.equal(budget.fits(2n), 2, "asking does not hold anything");
+  budget.settle(held, 1, 2n);
+  assert.equal(budget.fits(2n), 4);
+  assert.equal(budget.fits(3n), 2, "part of a block does not count");
+});
+
 test("amounts are read exactly", () => {
   assert.equal(toUnits("1"), 10_000_000n);
   assert.equal(toUnits("0.0000001"), 1n);

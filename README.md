@@ -60,7 +60,8 @@ node scripts/first-answer.ts "What is a payment channel?"
 | Pay up front | The buyer | The buyer already paid | One per payment |
 | Pay at the end | The provider | Nothing to pay, but the buyer can also keep a good answer and not pay | One per payment |
 | Pay by meter | Whoever trusts the count | Tokens are counted, delivery is not proven | Depends on the meter |
-| **QuarkPay** | **Nobody, beyond one block** | **The provider cannot collect a block without publishing its key** | **Open, claim and, if something is left, recover** |
+| [MPP session on Stellar](https://github.com/stellar-experimental/one-way-channel) | The buyer, one voucher at a time | The loss is one voucher, but the provider can still collect it: the contract checks the signature, not the delivery | Open and close, for many requests |
+| **QuarkPay** | **Nobody, beyond one block** | **The provider cannot collect a block without publishing its key** | **Open, claim and, if something is left, recover, for one question or several** |
 
 ## Proof on testnet
 
@@ -87,6 +88,20 @@ Each buyer started with 1 USDC. They ended with 0.99 and 0.95, and the providers
 
 Run it yourself with `npm run testnet:payments`. The contract's tests also catch 27 of 27 checks removed or weakened on purpose.
 
+### One deposit, five questions
+
+Two buyers ask the same five questions to Llama 3.1 8B at the same time, one on a single channel and the other with a channel per question. Both stop the third answer after two blocks. One run on testnet, with the server on our machine:
+
+| | One channel | Five channels |
+|---|---|---|
+| Transactions | **3** | 15 |
+| Network fees, buyer and provider | **0.0152 XLM** | 0.0759 XLM |
+| First text, question 1 | 5.0 s | 5.2 s |
+| First text, questions 2 to 5 | **0.7 to 0.8 s** | 4.6 to 7.2 s |
+| Paid for 10 blocks | 0.10 USDC | 0.10 USDC |
+
+The three transactions of the single channel: open [`2e1861a4`](https://stellar.expert/explorer/testnet/tx/2e1861a42ecdf3610a3ce44e77138cea3dd7d5e38474bb4f5196d555d71dcb0d), claim [`cd05b123`](https://stellar.expert/explorer/testnet/tx/cd05b1237077ec68fce40a4f30687886f27fcc9cba61059091979919df7f7d8c) and recover [`6d2696fe`](https://stellar.expert/explorer/testnet/tx/6d2696fe59cf910fe3d663dd112578582887ff563a935ba3eef2fa7fb7020316). Repeat it with `npm run testnet:reuse`, in about 4 minutes, against [your own server](#run-it).
+
 ## What works today
 
 | Part | State |
@@ -94,6 +109,7 @@ Run it yourself with `npm run testnet:payments`. The contract's tests also catch
 | Contract: open, claim, recover | Done, tested on the compiled file |
 | Testnet deployment | Done, and the code on chain has the same hash as the local build |
 | Payments and cheats on testnet | Done, every balance checked. [Transactions above](#proof-on-testnet) |
+| One channel for several questions, in the server, the demo and the local endpoint | Done. [Five questions measured on testnet](#one-deposit-five-questions) |
 | Provider server: sells a real model's answer in locked blocks | Done, tested on testnet. [How to check it](#architecture) |
 | [Demo](https://quarkpay.emanuel-benavides.workers.dev/demo): ask, pay, read, recover, and try to cheat | Done. It creates a test account for you and every payment is a real testnet transaction |
 | [Console](https://quarkpay.emanuel-benavides.workers.dev/console): ask, pay, read and recover with your own wallet, and see your usage, models and channels | Done. Opens with Varial (formerly Freighter), xBull, LOBSTR, Albedo and five more. Paid on testnet with simulated Varial and Rabet extensions, not yet with the real ones. Google, or a wallet from another network such as MetaMask or Phantom, gives you a Stellar wallet through Privy. MetaMask and Phantom were tested with simulated extensions, Google not yet with a real account |
@@ -144,8 +160,9 @@ The program opens the channel, checks each key, signs a voucher per block and gi
 | `--server <url>` | Another provider |
 
 - **If a block does not open,** your app gets an error and nothing more is signed. At most one block is at risk.
-- **What you do not use comes back on its own** when the deposit expires, after 5 minutes. If the program was closed, it does it the next time it starts.
-- **`max_tokens` becomes blocks** of up to 100 tokens, and that sets the deposit.
+- **One deposit pays for several requests.** It covers up to 40 blocks during 15 minutes, and never more than what is left of the cap. A request opens another channel if the model or the price changed, if the blocks or the time run out, or if the first one is still answering.
+- **What you do not use comes back on its own** when the deposit expires. If the program was closed, it does it the next time it starts.
+- **`max_tokens` becomes blocks** of up to 100 tokens, at most 20 per answer.
 - **Not supported:** tools, images, audio, `n` above 1, `stop`, `logprobs` and JSON mode. Those requests get a 400 before any payment.
 - **Only programs on your machine can use it.** Web pages are refused.
 - **Run one at a time.** Two of them would send transactions from the same account and get in each other's way.
@@ -177,11 +194,13 @@ sequenceDiagram
     B->>P: model and number of blocks
     P-->>B: price and anchor
     B->>C: open: deposit the cap (3 blocks = 0.03 USDC)
-    B->>P: question
-    loop each block, while the buyer wants more
-        P-->>B: block i, locked with key i
-        B->>P: voucher "i blocks", signed off chain
-        P-->>B: key i, so the block opens
+    loop each question, on the same deposit
+        B->>P: question, signed with the session key
+        loop each block, while the buyer wants more
+            P-->>B: block i, locked with key i
+            B->>P: voucher "i blocks", signed off chain
+            P-->>B: key i, so the block opens
+        end
     end
     P->>C: claim(newest voucher, newest key)
     Note over C: checks both, pays every block and publishes the key
@@ -194,7 +213,9 @@ sequenceDiagram
 
 - **The blockchain is the judge, not the messenger.** Keys travel over HTTP in milliseconds. If one is missing, the provider can only collect by publishing it, and the buyer reads it there. If it does not collect, the buyer recovers the money.
 - **Without the contract,** someone has to be trusted to hold the money or the key.
-- **The wallet signs twice:** to open and to recover. A session key made for that channel signs the vouchers.
+- **One channel takes several questions.** If the first answer uses blocks 1 to 8, the next one starts at block 9. Each question is signed with the channel's session key, over its number, its first block, its longest answer and a hash of its text, under a tag that no voucher uses.
+- **The provider sends one block at a time.** The next one leaves when the last one is paid. If you stop an answer and ask something else, you first pay for the block that was already on its way, and it opens. Nothing after it was numbered or sent.
+- **The wallet signs twice per channel:** to open and to recover. A session key made for that channel signs the questions and the vouchers.
 - **A wallet from another network only signs you in.** MetaMask, Phantom and others sign a message, which costs nothing, and Privy gives you a Stellar wallet that is the same every time you come back with that wallet. No money moves between networks: you pay from the Stellar wallet.
 - **Google and other networks are optional:** they need a Privy app ID in `VITE_PRIVY_APP_ID` (`web/.env.local`, which git ignores) when the site is built. Without it the console only offers Stellar wallets. The ID is public, and Privy's app secret is not used anywhere. A wallet from Privy signs without a window of its own, so the button you press in the console is the confirmation.
 - **Vouchers are cumulative.** The newest one replaces the earlier ones, and one claim can cover several blocks.
@@ -221,28 +242,29 @@ A channel has at most 1,000 blocks and lasts at most 7 days. Claiming all 1,000 
 <details>
 <summary><b>The provider server: requests, rules and variables</b></summary>
 
-A Cloudflare Worker that quotes a price, runs an open model and sells its answer block by block. To check the one that is live, in about a minute:
+A Cloudflare Worker that quotes a price, runs an open model and sells its answer block by block. To check the one that is live:
 
 ```sh
 WORKER_URL=https://quarkpay.emanuel-benavides.workers.dev npm run testnet:worker
 ```
 
-It buys two real answers, one from each model. In one the buyer pays one block and leaves, and the provider must collect it with nobody calling the server again. In the other the buyer pays every block, checks each key against the one before it, and tries a changed quote, a second channel for the same quote, a voucher from another channel and a block that is not written yet. At the end the provider's balance must have grown by exactly the blocks that were opened.
+It buys two real answers, one from each model. In one the buyer pays one block and leaves: the provider must stop after the next block, refuse a new question until that block is paid, and collect with nobody calling the server again. In the other the buyer pays every block, checks each key against the one before it, and tries a changed quote, a second channel for the same quote, a voucher from another channel and a block that is not written yet. At the end the provider's balance must have grown by exactly the blocks that were opened.
 
 | Request | Body | Answer |
 |---|---|---|
 | `GET /provider` | | The contract, the provider's address, and the models with their prices |
 | `GET /channels` | | What the network recorded in the last days: channels opened, claims and recoveries, each with its transaction |
 | `POST /quotes` | `model`, `max_blocks`, optional `seconds` | A `quote` and its `anchor`. Open the channel with exactly those terms |
-| `POST /answers/:anchor` | `quote`, `channel`, `messages`, optional `temperature` | One JSON object per line, as the model writes: `{"block":1,"sealed":"..."}`, and at the end `{"end":{"blocks":2}}`. Asking again returns the same blocks |
-| `POST /answers/:anchor/vouchers` | `blocks`, `signature` | The `key` of that block, which also gives the earlier ones |
+| `POST /answers/:anchor` | `quote`, `channel`, `number`, `first_block`, `max_blocks`, `messages`, `signature`, optional `temperature` | One JSON object per line, each block when the one before it is paid: `{"block":9,"sealed":"..."}`, and at the end `{"end":{"blocks":2}}`. The same question again returns the same blocks. A new one gets a 409 with `unpaid` if the last block is not paid |
+| `POST /answers/:anchor/vouchers` | `blocks`, `signature`, optional `last` | The `key` of that block, which also gives the earlier ones. With `last`, the answer stops there |
 
 - **The server reads the channel from the contract before running the model:** token, price, anchor, number of blocks, provider and deadline.
 - **No quote is stored.** The last key is an HMAC of the quote, so a changed quote leads to another anchor.
 - **Each block is locked with AES-GCM.** Its key goes through HKDF first, because a plain SHA-256 of it is the previous key, which the buyer already has.
-- **One claim per answer.** The server collects when every block is paid, or after 30 quiet seconds, or one minute before the deadline. If Stellar does not answer, it tries again every 5 seconds.
+- **One question at a time per channel,** up to 20 blocks per answer and 100 per channel. A new question closes the one before it.
+- **One claim for several answers.** The server collects after two quiet minutes, or one minute before the deadline. A channel that was collected can go on, and the next claim pays only the new blocks. If Stellar does not answer, it tries again every 5 seconds.
 - **Claims go through a queue,** because Stellar numbers the transactions of an account and two sent at once would take the same number.
-- **Questions and unlocked text are not stored.** The locked blocks are deleted at the deadline.
+- **Questions and unlocked text are not stored,** only the number and the hash of the last question. The locked blocks are deleted at the deadline.
 - **Each visitor has a limit:** 10 questions and 300 requests a minute. Past it the server answers 429, and the page says to wait.
 - **When the free quota of the models runs out, the server stops quoting** (503) until 00:00 UTC, so nobody deposits for an answer that cannot be written. The page says so and never shows a prepared answer.
 
@@ -250,7 +272,7 @@ It buys two real answers, one from each model. In one the buyer pays one block a
 |---|---|
 | `PROVIDER_SECRET` | The provider's secret key. `server:account` writes it to `server/.dev.vars`, which git ignores |
 | `QUOTE_SECRET` | Secret behind the quotes. `server:account` writes it too. Whoever has it can open any answer |
-| `WORKER_URL` | Optional. Server that `testnet:worker` checks. Default: `http://localhost:8787` |
+| `WORKER_URL` | Optional. Server that `testnet:worker` and `testnet:reuse` check. Default: `http://localhost:8787` |
 
 </details>
 
@@ -297,7 +319,7 @@ Needs [Node.js](https://nodejs.org) 22.18+. No keys to set up: it creates its ow
 
 ```sh
 npm install
-npm test                    # key chain, vouchers and locked blocks
+npm test                    # protocol, server, buyer and local endpoint
 npm run testnet:payments    # about 1.5 minutes
 ```
 
@@ -326,6 +348,7 @@ npm run server:account    # once: creates the provider's testnet account
 npm run build             # the website
 npm run server            # leave it running, then open http://localhost:8787
 npm run testnet:worker    # optional, in another terminal: the check above, on your server
+npm run testnet:reuse     # optional: five questions on one channel, against five channels
 ```
 
 To deploy your own copy to Cloudflare Workers, after those steps:

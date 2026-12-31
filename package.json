@@ -15,7 +15,8 @@
     "proxy": "node proxy/index.ts",
     "server:account": "node scripts/provider-account.ts",
     "testnet:payments": "node scripts/testnet-payments.ts",
-    "testnet:worker": "node scripts/testnet-worker.ts"
+    "testnet:worker": "node scripts/testnet-worker.ts",
+    "testnet:reuse": "node scripts/testnet-reuse.ts"
   },
   "dependencies": {
     "@creit-tech/stellar-wallets-kit": "npm:@jsr/creit-tech__stellar-wallets-kit@2.8.0",

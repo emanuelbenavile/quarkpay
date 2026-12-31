@@ -22,17 +22,17 @@ const SECTIONS = [
 
 const ENDPOINTS = [
   ["GET /provider", "", "The contract, the provider's account, the token, and the models with their price per block."],
-  ["POST /quotes", "model, max_blocks (1 to 20), seconds (120 to 3600, optional, 900 by default)", "A signed quote and the anchor: the hash that every key of this answer leads to."],
-  ["POST /answers/:anchor", "quote, channel, messages, temperature (0 to 2, optional, 0.6 by default)", "One line of JSON for each locked block, then a last line with the number of blocks."],
-  ["POST /answers/:anchor/vouchers", "blocks, signature", "The key of that block."],
+  ["POST /quotes", "model, max_blocks (1 to 100), seconds (120 to 3600, optional, 900 by default)", "A signed quote and the anchor: the hash that every key of this channel leads to."],
+  ["POST /answers/:anchor", "quote, channel, number, first_block, max_blocks (1 to 20), messages, temperature (0 to 2, optional, 0.6 by default), signature", "One line of JSON for each locked block, then a last line with the number of blocks. Each block is sent once the one before it is paid."],
+  ["POST /answers/:anchor/vouchers", "blocks, signature, last (optional)", "The key of that block. With last, nothing else of that answer is written."],
   ["GET /channels", "", "Every channel of this contract, from its events on Stellar."],
 ] as const;
 
 const ERRORS = [
   ["400", "Something is missing or out of range in the body.", "The message says what it expected."],
   ["404", "The address does not exist, or the anchor is not valid.", "Check the anchor that came with your quote."],
-  ["409", "The quote already has a channel, the answer has not started, that block is not written yet, or the deadline is too close.", "Wait for the block, or ask for a new quote."],
-  ["422", "The quote was changed, the voucher is not valid, or the channel does not match the quote.", "Open the channel with exactly the values of the quote."],
+  ["409", "The quote already has a channel, the question is old, the last block is not paid, that block is not written yet, or the deadline is too close.", "If the body has unpaid, pay for that block and ask again. If not, ask for a new quote."],
+  ["422", "The quote was changed, the question or the voucher is not signed by the buyer, or the channel does not match the quote.", "Open the channel with exactly the values of the quote."],
   ["429", "Over 300 requests or 10 questions in a minute.", "Wait a minute."],
   ["502", "Stellar did not answer.", "Try again. Your deposit stays in the contract."],
   ["503", "The free AI quota of the day is used up.", "It comes back at 00:00 UTC."],
@@ -79,7 +79,7 @@ export function Docs() {
             <Section id="start">
               <p>See the models and their prices:</p>
               <Code text={`curl ${base}/provider`} />
-              <p>Ask for a quote. It is free, and it fixes the price, the number of blocks and the deadline:</p>
+              <p>Ask for a quote. It is free, and it fixes the price, the number of blocks and the deadline of the channel:</p>
               <Code text={`curl ${base}/quotes \\\n  -d '{"model":"llama-3.1-8b","max_blocks":4}'`} />
               <p>Buy a whole answer on testnet. The script creates an account, gets test money and pays for each block:</p>
               <Code text={`git clone ${links.code}\ncd quarkpay && npm install\nnode scripts/first-answer.ts "What is a payment channel?"`} />
@@ -89,7 +89,7 @@ export function Docs() {
               <Code text={PROXY} />
               <p>Then change the base URL of your client. The rest of your code stays the same:</p>
               <Code text={CLIENT} />
-              <p>It opens the channel, checks each key and signs one voucher per block. Your app gets plain text, block by block. If a block does not open, your app gets an error and nothing more is signed. What you do not use comes back when the deposit expires.</p>
+              <p>It opens a channel for several questions, checks each key and signs one voucher per block. Your app gets plain text, block by block. If a block does not open, your app gets an error and nothing more is signed. What you do not use comes back when the deposit expires.</p>
               <p>It does not support tools, images, audio or JSON mode. <a href={`${links.code}#use-it-from-your-app`} target="_blank" rel="noreferrer">See every option</a></p>
             </Section>
             <Section id="flow">
@@ -104,6 +104,7 @@ export function Docs() {
               <p>Bodies and answers are JSON. An answer from the AI is a stream with one JSON value per line.</p>
               <Table head={["Request", "Body", "Returns"]} rows={ENDPOINTS} />
               <p>A voucher is cumulative: one for block 3 also pays for blocks 1 and 2. <code>signature</code> is the ed25519 signature of your session key, in hex.</p>
+              <p>A channel takes several questions, one at a time. Each one has a <code>number</code> higher than the last, starts at the block after the last one paid, and is signed with the same key. <a href={`${links.code}/blob/main/protocol/question.ts`} target="_blank" rel="noreferrer">See what it signs</a></p>
             </Section>
             <Section id="errors">
               <p>Every error is <code>{`{"error": "…"}`}</code> with one of these statuses.</p>

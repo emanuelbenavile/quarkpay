@@ -1,6 +1,9 @@
 /** Most tokens a block can hold. The buyer pays the same for a shorter one. */
 export const TOKENS_PER_BLOCK = 100;
+/** Most blocks in one answer. */
 export const MAX_BLOCKS = 20;
+/** Most blocks in one channel, which can have several answers. */
+export const MAX_CHANNEL_BLOCKS = 100;
 
 export interface Message {
   role: "system" | "user" | "assistant";
