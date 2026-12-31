@@ -26,6 +26,15 @@ function holdTimers(world: World): void {
   mock.timers.enable({ apis: ["Date", "setTimeout"], now: world.now });
 }
 
+/** Waits for something to happen before the clock moves, however slow the machine is. */
+async function until(world: World, happened: () => boolean): Promise<void> {
+  for (let turn = 0; !happened(); turn++) {
+    assert.ok(turn < 1_000, "it never happened");
+    await world.settle();
+  }
+  await world.settle();
+}
+
 const withQuote = (world: World, change: (quote: { deadline: unknown; price_per_block: string }) => void) => {
   world.onResponse = async (path, response) => {
     if (path !== "/quotes") return response;
@@ -75,10 +84,14 @@ test("a price that goes up after it was shown stops the purchase before the depo
 
 test("a provider that never gives a price is left after 30 seconds", async () => {
   const world = new World();
-  world.onResponse = (path, response) => (path === "/quotes" ? never : response);
+  let asked = false;
+  world.onResponse = (path, response) => {
+    asked ||= path === "/quotes";
+    return path === "/quotes" ? never : response;
+  };
   holdTimers(world);
   const { seen, done } = await start(world, "2 cats");
-  await world.settle();
+  await until(world, () => asked);
   mock.timers.tick(29_999);
   await world.settle();
   assert.equal(seen.over, false);
@@ -90,11 +103,16 @@ test("a provider that never gives a price is left after 30 seconds", async () =>
 
 test("a provider that takes the question and says nothing is left too", async () => {
   const world = new World();
-  world.onResponse = (path, response) => (/^\/answers\/\w+$/.test(path) ? never : response);
+  let asked = false;
+  world.onResponse = (path, response) => {
+    if (!/^\/answers\/\w+$/.test(path)) return response;
+    asked = true;
+    return never;
+  };
   holdTimers(world);
   const channels: OpenChannel[] = [];
   const { seen, done } = await start(world, "2 cats", channels);
-  await world.settle();
+  await until(world, () => asked);
   mock.timers.tick(30_000);
   await done;
   assert.match(String(seen.last!.error), /did not answer in time/);
@@ -108,7 +126,7 @@ test("an answer that goes quiet between blocks ends, and what was paid stays", a
   world.writing = (block) => (block === 4 ? never : undefined);
   holdTimers(world);
   const { seen, done } = await start(world, "4 cats");
-  await world.settle();
+  await until(world, () => seen.last?.opened === 2);
   assert.equal(seen.last!.opened, 2);
   mock.timers.tick(60_000);
   await done;
@@ -124,7 +142,7 @@ test("a key request that hangs becomes a search, and the answer goes on when the
   world.onResponse = (path, response) => (path.endsWith("/vouchers") && hung++ === 0 ? never : response);
   holdTimers(world);
   const { seen, done } = await start(world, "2 cats");
-  await world.settle();
+  await until(world, () => hung === 1);
   assert.equal(seen.last!.searching, undefined);
   mock.timers.tick(10_000);
   await done;
@@ -148,7 +166,7 @@ test("while a key is missing, another question can go on in its own channel", as
   holdTimers(world);
   const stop = new AbortController();
   const first = await start(world, "4 cats", channels, stop);
-  await world.settle();
+  await until(world, () => kept !== "");
   stop.abort();
   const second = await start(world, "2 dogs", channels);
   await second.done;
