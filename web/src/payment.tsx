@@ -3,7 +3,7 @@ import type { Terms } from "../../protocol/channel.ts";
 import { toHex } from "../../protocol/hex.ts";
 import type { Checked, PaymentRecord } from "./check.ts";
 import { Copy } from "./copy-button.tsx";
-import { amount, blocksOf, links, modelOf, type Snapshot, short } from "./data.ts";
+import { amount, blocksOf, claimTxOf, links, modelOf, type Snapshot, short } from "./data.ts";
 import { explain } from "./errors.ts";
 import { Link } from "./router.tsx";
 import { useRuns } from "./runs.ts";
@@ -148,9 +148,10 @@ export function Payment({ id, snapshot, children }: { id: string; snapshot: Snap
               <>
                 <div className="scroll">
                   <table>
-                    <thead><tr><th>Block</th><th>You signed</th><th>Your signature</th><th>Key you got</th><th>Result</th></tr></thead>
+                    <thead><tr><th>Block</th><th>You signed</th><th>Your signature</th><th>Key you got</th><th>Result</th><th>Collected in</th></tr></thead>
                     <tbody>
                       {blocks.map(({ block, signature, key }, i) => {
+                        const tx = claimTxOf(channel, block);
                         const fine = result && result.keys[i] && result.signatures[i];
                         return (
                           <tr key={block}>
@@ -159,6 +160,7 @@ export function Payment({ id, snapshot, children }: { id: string; snapshot: Snap
                             <td><Value text={signature} name={`Copy signature ${block}`} /></td>
                             <td><Value text={key} name={`Copy key ${block}`} /></td>
                             <td className={result && (fine ? "matches" : "differs")}>{result ? (fine ? "Matches" : "Doesn’t match") : "Opened"}</td>
+                            <td>{tx ? <a href={links.tx(tx)} target="_blank" rel="noreferrer" aria-label={`Block ${block} on Stellar`}>{short(tx)}</a> : "Not yet"}</td>
                           </tr>
                         );
                       })}

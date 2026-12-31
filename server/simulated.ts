@@ -29,9 +29,9 @@ const modules: Record<string, string> = {
     export const PASSPHRASE = ${JSON.stringify(PASSPHRASE)};
     export const pause = (ms) => globalThis.world.advance(ms);
     export const read = (address, operation) => globalThis.world.call(operation).value;
-    export const call = async (wallet, operation, onHash) => {
+    export const call = async (wallet, operation, watch) => {
       const sent = globalThis.world.call(operation);
-      onHash?.(sent.tx);
+      watch?.onHash?.(sent.tx);
       return sent;
     };`,
 };

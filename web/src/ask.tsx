@@ -1,16 +1,22 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { buy, findChannel, type OpenChannel, recover, type Purchase } from "./buyer.ts";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { type Block, buy, findChannel, type OpenChannel, recover, type Purchase } from "./buyer.ts";
 import type { Lang } from "./copy.ts";
-import { amount, getJson, links, toChannels, type Channel, type Provider } from "./data.ts";
+import { amount, claimTxOf, getJson, links, short, toChannels, type Channel, type Provider } from "./data.ts";
 import { explain } from "./errors.ts";
+import { FIRST, FIRST_BLOCKS } from "./first.ts";
 import type { ChannelEvent } from "../../protocol/events.ts";
+import { useMatch } from "./media.ts";
 import type { Wallet } from "./network.ts";
+import { Link } from "./router.tsx";
 import { saveRun } from "./runs.ts";
 
 const LENGTHS = [2, 4, 8];
+const TEMPERATURES = [0, 0.3, 0.6, 1, 1.5, 2];
 /** One deposit for several questions: five of the longest answers, or 15 minutes. */
 const CHANNEL_BLOCKS = 40;
 const CHANNEL_SECONDS = 900;
+/** How long the wallet has to sign before the page says that its window may be blocked. */
+const SIGN_WAIT_MS = 4_000;
 /** How long the page waits for a key before it lets the visitor go on. The search does not stop. */
 const KEY_WAIT_MS = 30_000;
 
@@ -54,6 +60,27 @@ const TEXT = {
 };
 
 export const usdc = (units: bigint, lang: Lang) => (lang === "en" ? amount(units) : amount(units).replace(".", ","));
+
+/** Some models mark words in bold even when they are asked not to. */
+const plain = (text: string) => text.replaceAll("**", "");
+
+/** The words of each open block, with the space before them. */
+const wordsOf = (blocks: Block[]) => blocks.map(({ text }) => (text === undefined ? [] : plain(text).match(/\s*\S+|\s+$/g) ?? []));
+
+/**
+ * How many of `total` words are on screen. A block opens all at once, and its words come
+ * out one after another, faster when more of them are waiting.
+ */
+function useStream(total: number): number {
+  const [shown, setShown] = useState(0);
+  const still = useMatch("(prefers-reduced-motion: reduce)");
+  useEffect(() => {
+    if (shown >= total) return;
+    const timer = setTimeout(() => setShown(still ? total : shown + Math.ceil((total - shown) / 40)), still ? 0 : 35);
+    return () => clearTimeout(timer);
+  }, [shown, total, still]);
+  return shown;
+}
 
 /** Seconds left until `until`, counted while there is something to wait for. */
 export function useCountdown(until: number | undefined): number {
@@ -99,11 +126,16 @@ function useOnChain(channel: string | undefined, settled: (channel: Channel) => 
 }
 
 interface AskProps {
-  wallet: Wallet;
+  /** Undefined while the account does not exist, and then `prepare` makes it. */
+  wallet: Wallet | undefined;
   provider: Provider;
   lang: Lang;
-  /** Shows the controls of the model. */
-  parameters?: boolean;
+  /** The Playground: every control of the model, and the payment on its own card. */
+  desk?: boolean;
+  /** Gets an account that can pay `needed`, when the page is the one that lends it. */
+  prepare?: (needed: bigint) => Promise<{ wallet: Wallet; balance: bigint }>;
+  /** What `prepare` is doing. */
+  preparing?: string;
   /** What the account can deposit, when the page knows it. */
   balance?: bigint;
   /** Money entered or left the account. */
@@ -112,27 +144,32 @@ interface AskProps {
   onOpen?: (channel: string | undefined) => void;
 }
 
-export function Ask({ wallet, provider, lang, parameters = false, balance, onMoved, onOpen }: AskProps) {
+export function Ask({ wallet, provider, lang, desk = false, prepare, preparing, balance, onMoved, onOpen }: AskProps) {
   const t = TEXT[lang];
-  const [question, setQuestion] = useState("");
+  const [question, setQuestion] = useState(FIRST[lang]);
   const [model, setModel] = useState(provider.models[0]!.id);
-  const [maxBlocks, setMaxBlocks] = useState(4);
+  const [maxBlocks, setMaxBlocks] = useState(FIRST_BLOCKS);
   const [temperature, setTemperature] = useState(0.6);
   const [purchase, setPurchase] = useState<Purchase>();
   const stop = useRef<AbortController>(undefined);
   const channels = useRef<OpenChannel[]>([]);
   const [asked, setAsked] = useState(0);
   const [waited, setWaited] = useState(false);
+  const [account, setAccount] = useState<{ busy?: boolean; error?: unknown }>({});
   const late = waited && purchase?.searching === true;
-  const busy = purchase !== undefined && purchase.stage !== "finished" && purchase.stage !== "failed" && !late;
+  const busy = account.busy || (purchase !== undefined && purchase.stage !== "finished" && purchase.stage !== "failed" && !late);
   const chosen = provider.models.find(({ id }) => id === model)!;
   const price = BigInt(chosen.price_per_block);
-  const open = findChannel(channels.current, { wallet, provider, model, maxBlocks });
+  const open = wallet && findChannel(channels.current, { wallet, provider, model, maxBlocks });
   const available = open && price * BigInt(open.quote.max_blocks - open.opened);
   // An account with less than the usual deposit can still ask, for fewer questions.
-  const affordable = balance === undefined ? CHANNEL_BLOCKS : Number(balance / price);
-  const channelBlocks = Math.max(maxBlocks, Math.min(CHANNEL_BLOCKS, affordable));
-  const missing = !open && affordable < maxBlocks;
+  const blocksWith = (money: bigint | undefined) => Math.max(maxBlocks, money === undefined ? CHANNEL_BLOCKS : Math.min(CHANNEL_BLOCKS, Number(money / price)));
+  const poor = balance !== undefined && balance < price * BigInt(maxBlocks);
+  // The account that the page lends gets more money by itself.
+  const missing = !open && poor && !prepare;
+  const channelBlocks = blocksWith(poor && prepare ? undefined : balance);
+  // A block left unpaid when the last answer was stopped has to be paid to go on.
+  const most = price * BigInt(maxBlocks + (open?.unpaid ? 1 : 0));
 
   useEffect(() => () => stop.current?.abort(), []);
   useEffect(() => {
@@ -144,8 +181,7 @@ export function Ask({ wallet, provider, lang, parameters = false, balance, onMov
   useEffect(() => { onOpen?.(purchase?.channel); }, [purchase?.channel, onOpen]);
   useEffect(() => { if (purchase?.channel) onMoved?.(); }, [purchase?.channel, onMoved]);
 
-  const ask = async (event: FormEvent) => {
-    event.preventDefault();
+  const ask = async () => {
     const content = question.trim();
     if (!content || busy || missing) return;
     // An answer that still waits for a key pays for nothing after it, and leaves the screen.
@@ -153,12 +189,28 @@ export function Ask({ wallet, provider, lang, parameters = false, balance, onMov
     const mine = new AbortController();
     stop.current = mine;
     setAsked(asked + 1);
+    let payer = wallet, deposit = channelBlocks;
+    if (prepare && !open) {
+      setPurchase(undefined);
+      setAccount({ busy: true });
+      try {
+        const ready = await prepare(price * BigInt(maxBlocks));
+        payer = ready.wallet;
+        deposit = blocksWith(ready.balance);
+      } catch (error) {
+        if (stop.current === mine) setAccount({ error });
+        return;
+      }
+      if (mine.signal.aborted) return;
+      setAccount({});
+    }
+    if (!payer) return;
     const words = Math.round(maxBlocks * provider.tokens_per_block * 0.55);
     let last: Purchase | undefined;
     await buy({
-      wallet, provider, model, maxBlocks, channelBlocks, seconds: CHANNEL_SECONDS,
+      wallet: payer, provider, model, maxBlocks, channelBlocks: deposit, seconds: CHANNEL_SECONDS,
       messages: [{ role: "system", content: `${t.system} Use at most ${words} words.` }, { role: "user", content }],
-      ...(parameters && { temperature }),
+      ...(desk && { temperature }),
     }, mine.signal, (next) => {
       last = next;
       if (stop.current === mine) setPurchase(next);
@@ -168,10 +220,30 @@ export function Ask({ wallet, provider, lang, parameters = false, balance, onMov
     }
   };
 
+  useEffect(() => {
+    // It follows the language of the page until somebody writes on it.
+    setQuestion((now) => (Object.values(FIRST).includes(now) ? FIRST[lang] : now));
+  }, [lang]);
+
+  const models = (
+    <select value={model} disabled={busy} onChange={({ target }) => setModel(target.value)}>
+      {provider.models.map(({ id, name, price_per_block }) => (
+        <option key={id} value={id}>{name}, {usdc(BigInt(price_per_block), lang)} {!desk && "USDC "}{t.perBlock}</option>
+      ))}
+    </select>
+  );
+  const lengths = (
+    <select value={maxBlocks} disabled={busy} onChange={({ target }) => setMaxBlocks(Number(target.value))}>
+      {LENGTHS.map((blocks) => <option key={blocks} value={blocks}>{desk && "Up to "}{t.tokens(blocks * provider.tokens_per_block)}</option>)}
+    </select>
+  );
+  const note = <p className="note">{available !== undefined ? t.same(usdc(available, lang)) : (missing && !busy ? t.missing : t.most)(usdc(price * BigInt(channelBlocks), lang))}</p>;
+  const result = purchase && <Result key={asked} {...{ purchase, late, provider, lang, onMoved, desk, note }} wallet={wallet} />;
+
   return (
-    <div className="ask">
-      <form onSubmit={ask}>
-        <label htmlFor="question">{t.question}</label>
+    <div className={desk ? "ask desk" : "ask"}>
+      <form onSubmit={(event) => { event.preventDefault(); void ask(); }}>
+        <label htmlFor="question" className={desk ? "unseen" : undefined}>{t.question}</label>
         <textarea
           id="question" rows={3} maxLength={2_000} required value={question}
           onChange={({ target }) => setQuestion(target.value)}
@@ -182,42 +254,87 @@ export function Ask({ wallet, provider, lang, parameters = false, balance, onMov
             }
           }}
         />
-        <p className="ideas">
-          {t.ideas.map((idea) => <button key={idea} type="button" className="quiet" onClick={() => setQuestion(idea)}>{idea}</button>)}
-        </p>
+        {!desk && (
+          <p className="ideas">
+            {t.ideas.map((idea) => <button key={idea} type="button" className="quiet" onClick={() => setQuestion(idea)}>{idea}</button>)}
+          </p>
+        )}
         <div className="options">
-          <label>{t.model}
-            <select value={model} disabled={busy} onChange={({ target }) => setModel(target.value)}>
-              {provider.models.map(({ id, name, price_per_block }) => (
-                <option key={id} value={id}>{name}, {usdc(BigInt(price_per_block), lang)} USDC {t.perBlock}</option>
-              ))}
-            </select>
-          </label>
-          <label>{t.length}
-            <select value={maxBlocks} disabled={busy} onChange={({ target }) => setMaxBlocks(Number(target.value))}>
-              {LENGTHS.map((blocks) => <option key={blocks} value={blocks}>{t.tokens(blocks * provider.tokens_per_block)}</option>)}
-            </select>
-          </label>
-          {parameters && (
-            <label>{t.temperature} {temperature.toFixed(1)}
-              <input type="range" min={0} max={2} step={0.1} value={temperature} disabled={busy} onChange={({ target }) => setTemperature(Number(target.value))} />
+          <label><span>{t.model}</span>{models}</label>
+          <label><span>{t.length}</span>{lengths}</label>
+          {desk && (
+            <label><span>{t.temperature}</span>
+              <select value={temperature} disabled={busy} onChange={({ target }) => setTemperature(Number(target.value))}>
+                {TEMPERATURES.map((value) => <option key={value} value={value}>Temperature {value.toFixed(1)}</option>)}
+              </select>
             </label>
           )}
         </div>
         <div className="send">
           {/* The keys keep these two buttons apart: in one shared button, a click on Stop would also send the form. */}
           {busy
-            ? <button key="stop" type="button" className="button dark" disabled={purchase.stage !== "answering"} onClick={() => stop.current?.abort()}>{t.stop}</button>
-            : <button key="ask" type="submit" className="button dark" disabled={missing}>{purchase ? t.again : t.ask}</button>}
-          <p className="note">{available !== undefined ? t.same(usdc(available, lang)) : (missing && !busy ? t.missing : t.most)(usdc(price * BigInt(channelBlocks), lang))}</p>
+            ? <button key="stop" type="button" className="button dark" disabled={purchase?.stage !== "answering" && !purchase?.sign} onClick={() => stop.current?.abort()}>{t.stop}</button>
+            : <button key="ask" type="submit" className="button dark" disabled={missing}>{desk ? `Ask, ${usdc(most, lang)} USDC at most` : purchase ? t.again : t.ask}</button>}
+          {!desk && note}
         </div>
       </form>
-      {purchase && <Result key={asked} {...{ purchase, late, wallet, provider, lang, onMoved }} linked={parameters} />}
+      {result ?? (desk && (
+        <div className="result">
+          <section aria-label={t.answer}>
+            {account.error !== undefined
+              ? <p className="notice" role="alert">Your test account could not get ready, and nothing was paid. {explain(account.error, lang)}</p>
+              : <p className="progress" role="status" data-busy={account.busy || undefined}>{account.busy ? preparing : "Your answer will open here, one block at a time."}</p>}
+          </section>
+          <Spent price={price} opened={0} maxBlocks={maxBlocks} rows={[["Deposit in the contract", "Not yet"], ...(balance === undefined ? [] : [["Still yours", `${usdc(balance, lang)} USDC`] as [string, string]])]}>
+            {note}
+            <Vouchers price={price} size={provider.tokens_per_block} blocks={[]} out={[]} />
+          </Spent>
+        </div>
+      ))}
     </div>
   );
 }
 
-function Result({ purchase, late, linked, wallet, provider, lang, onMoved }: { purchase: Purchase; late: boolean; linked?: boolean } & Pick<AskProps, "wallet" | "provider" | "lang" | "onMoved">) {
+/** What this answer has cost so far, one segment per block. */
+function Spent({ price, opened, maxBlocks, rows, children }: { price: bigint; opened: number; maxBlocks: number; rows: [string, string][]; children: ReactNode }) {
+  return (
+    <section className="spent" aria-label="Payment">
+      <h2>Spent on this answer</h2>
+      <p className="sum"><strong>{usdc(price * BigInt(opened), "en")}</strong> of {usdc(price * BigInt(maxBlocks), "en")} USDC</p>
+      <p className="blocks" role="img" aria-label={`${opened} of ${maxBlocks} blocks paid`}>
+        {Array.from({ length: maxBlocks }, (_, i) => <i key={i} data-paid={i < opened || undefined} />)}
+      </p>
+      <dl>{rows.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+      {children}
+    </section>
+  );
+}
+
+/** The payments of this answer as they are signed, the last one first. `out` is how much of each block is on screen. */
+function Vouchers({ price, size, blocks, out, channel }: { price: bigint; size: number; blocks: Block[]; out: number[]; channel?: Channel }) {
+  const signed = blocks.flatMap((block, i) => (block.signature ? [{ ...block, signature: block.signature, out: out[i] ?? 0 }] : []));
+  return (
+    <div className="vouchers">
+      <h2>Signed vouchers{signed.length > 0 && <span>{signed.length}</span>}</h2>
+      {signed.length === 0 ? <p className="note">You sign one for each block of up to {size} tokens, and its words come out.</p> : (
+        <ol reversed>
+          {signed.reverse().map(({ number, signature, key, out }) => {
+            const tx = claimTxOf(channel, number);
+            return (<li key={number}>
+              <p><b>Block {number}</b><span data-checked={key !== undefined || undefined}>{key ? "Key checked" : "Waiting for its key"}</span></p>
+              <p><code title={signature}>{short(signature)}</code><span>{usdc(price * BigInt(number), "en")} USDC in total</span></p>
+              {key && <p>{tx ? <a href={links.tx(tx)} target="_blank" rel="noreferrer" aria-label={`Block ${number} on Stellar`}>See it on Stellar</a> : "Not collected yet"}</p>}
+              <i style={{ transform: `scaleX(${out})` }} />
+            </li>);
+          })}
+        </ol>
+      )}
+      {signed.length > 0 && <p className="note">The AI collects them together, so several blocks can share one transaction.</p>}
+    </div>
+  );
+}
+
+function Result({ purchase, late, desk, note, wallet, provider, lang, onMoved }: { purchase: Purchase; late: boolean; note: ReactNode } & Pick<AskProps, "wallet" | "provider" | "lang" | "desk" | "onMoved">) {
   const t = TEXT[lang];
   const { stage, channel, opened, blocks, maxBlocks, price, channelBlocks = 0, channelOpened = 0 } = purchase;
   const over = stage === "finished" || stage === "failed";
@@ -228,16 +345,36 @@ function Result({ purchase, late, linked, wallet, provider, lang, onMoved }: { p
   const wait = useCountdown((over || late) && channel && left > 0n ? purchase.deadline : undefined);
   const [back, setBack] = useState<{ tx?: string; busy?: boolean; error?: string }>({});
   const [useful, setUseful] = useState<boolean>();
+  const signing = purchase.sign !== undefined;
+  const [unsigned, setUnsigned] = useState(false);
+  useEffect(() => {
+    setUnsigned(false);
+    if (!signing) return;
+    const timer = setTimeout(() => setUnsigned(true), SIGN_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [signing]);
 
-  const state = stage === "answering"
+  const words = useMemo(() => wordsOf(blocks), [blocks]);
+  const shown = useStream(words.reduce((total, { length }) => total + length, 0));
+  // Words of each block on screen: a block starts when the one before it is all out.
+  let rest = shown;
+  const out = words.map(({ length }) => { const mine = Math.min(length, rest); rest -= mine; return mine; });
+  const streaming = words.some(({ length }, i) => out[i]! < length);
+
+  const locked = blocks.length > opened;
+  const state = desk && purchase.sign ? `Sign the deposit of ${usdc(deposit, lang)} USDC in your wallet`
+    : desk && stage === "opening" ? `Putting ${usdc(deposit, lang)} USDC in the contract`
+    : desk && stage === "answering" && !purchase.searching && locked ? `Block ${opened + 1} arrived locked. Signing ${usdc(paid + price, lang)} USDC in total`
+    : stage === "answering"
     ? purchase.searching ? t.searching : blocks.length ? t.answering : t.thinking
+    : stage === "finished" && streaming ? t.answering
     : stage === "finished" ? (purchase.stopped ? t.stopped : t.finished)
     : stage === "failed" && !purchase.openTx ? t.unsent : t[stage];
 
   const takeBack = async () => {
     setBack({ busy: true });
     try {
-      setBack({ tx: (await recover(wallet, provider.contract, channel!)).tx });
+      setBack({ tx: (await recover(wallet!, provider.contract, channel!)).tx });
       onMoved?.();
     } catch (error) {
       setBack({ error: explain(error, lang) });
@@ -252,15 +389,21 @@ function Result({ purchase, late, linked, wallet, provider, lang, onMoved }: { p
   return (
     <div className="result">
       <section aria-label={t.answer}>
-        <p className="progress" role="status" data-busy={!over || undefined}>{state}</p>
+        <p className="progress" role="status" data-busy={!over || streaming || undefined}>{state}</p>
         {purchase.error !== undefined && <p className="notice" role="alert">{explain(purchase.error, lang)}</p>}
+        {desk && unsigned && purchase.sign && (
+          <p className="notice" role="alert">
+            Your browser may have blocked the window of your wallet. Nothing was sent yet.{" "}
+            <button type="button" className="quiet" onClick={purchase.sign}>Open my wallet</button>
+          </p>
+        )}
         {late && <p className="notice" role="alert">{t.late(usdc(price, lang))}</p>}
         <div className="answer">
           {blocks.map(({ sealed, text }, index) => (text === undefined
             ? <code key={index} className="locked" aria-hidden="true">{sealed.slice(0, 280)}</code>
-            : <span key={index} className="unlocked">{text}</span>))}
+            : words[index]!.slice(0, out[index]).map((word, i) => <span key={`${index}.${i}`} className="unlocked">{word}</span>)))}
         </div>
-        {over && opened > 0 && (
+        {over && !streaming && opened > 0 && (
           <p className="vote">{t.useful}
             <span className="choice">
               <button type="button" aria-pressed={useful === true} onClick={() => vote(true)}>{t.yes}</button>
@@ -268,8 +411,35 @@ function Result({ purchase, late, linked, wallet, provider, lang, onMoved }: { p
             </span>
           </p>
         )}
+        {desk && stage === "finished" && !streaming && opened > 0 && (
+          <div className="done">
+            <h2>You just paid the way your agent would.</h2>
+            <p>{blocks.length} {blocks.length === 1 ? "block" : "blocks"} arrived and you paid for {opened}. {left > 0n && `The other ${usdc(left, lang)} USDC is still yours.`}</p>
+            <p className="next">
+              <Link href="/console/api" className="button">Add it to my app</Link>
+              <Link href="/demo#steal" className="button second">Now try to steal it</Link>
+            </p>
+          </div>
+        )}
       </section>
-      {deposit > 0n && (stage !== "failed" || purchase.openTx) && (
+      {desk && (
+        <Spent price={price} opened={opened} maxBlocks={maxBlocks} rows={[
+          ["Deposit in the contract", channel ? `${usdc(deposit, lang)} USDC` : "Not yet"],
+          ...(channel ? [[back.tx ? t.returned : "Still yours", `${usdc(left, lang)} USDC`] as [string, string]] : []),
+        ]}>
+          {/* In another tab, because leaving this page forgets the key that signs. */}
+          {channelOpened > 0 && <p className="see"><a href={`/console/payments/${channel}`} target="_blank" rel="noreferrer">See this payment</a></p>}
+          {purchase.carried !== undefined && <p className="note">{t.carried}.</p>}
+          {(over || late) && channel && left > 0n && !back.tx && (wait > 0
+            ? <p className="note">{t.from(clock(wait))}. Until then it pays for your next questions.</p>
+            : <button type="button" className="quiet" disabled={back.busy} onClick={takeBack}>{back.busy ? t.recovering : t.recover}</button>)}
+          {back.tx && <p className="note"><a href={links.tx(back.tx)} target="_blank" rel="noreferrer">{t.see}</a></p>}
+          {back.error && <p className="note" role="alert">{back.error}</p>}
+          {!channel && note}
+          <Vouchers price={price} size={provider.tokens_per_block} blocks={blocks} out={words.map(({ length }, i) => (length ? out[i]! / length : 0))} channel={onChain} />
+        </Spent>
+      )}
+      {!desk && channel && deposit > 0n && (stage !== "failed" || purchase.openTx) && (
         <dl className="receipt" aria-label={t.receipt}>
           <div>
             <dt>{t.deposit}</dt><dd>{usdc(deposit, lang)} USDC</dd>
@@ -290,8 +460,6 @@ function Result({ purchase, late, linked, wallet, provider, lang, onMoved }: { p
               : <dd><button type="button" className="quiet" disabled={back.busy} onClick={takeBack}>{back.busy ? t.recovering : t.recover}</button></dd>)}
             {back.tx && <dd><a href={links.tx(back.tx)} target="_blank" rel="noreferrer">{t.see}</a></dd>}
             {back.error && <dd role="alert">{back.error}</dd>}
-            {/* In another tab, because leaving this page forgets the key that signs. */}
-            {linked && channelOpened > 0 && <dd className="see"><a href={`/console/payments/${channel}`} target="_blank" rel="noreferrer">See this payment</a></dd>}
           </div>
         </dl>
       )}

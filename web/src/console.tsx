@@ -5,9 +5,10 @@ import { Legend, StackedBars } from "./chart.tsx";
 import { amount, blocksOf, type Channel, links, modelOf, type Snapshot, short, type State, sum, useSnapshot, when } from "./data.ts";
 import { explain } from "./errors.ts";
 import { Funds, type Money } from "./funds.tsx";
+import { useGuest } from "./guest.ts";
 import type { Wallet } from "./network.ts";
 import { Payment } from "./payment.tsx";
-import { Link } from "./router.tsx";
+import { Link, navigate } from "./router.tsx";
 import { median, useRuns } from "./runs.ts";
 import { TakeBack } from "./takeback.tsx";
 import { chartOf, type Period, PERIODS, salesOf, totalsOf, type View, viewOf } from "./usage.ts";
@@ -17,13 +18,15 @@ import { CLIENT, PROXY } from "./snippets.ts";
 
 // It brings the whole Stellar SDK. The rest of the console only reads.
 const Playground = lazy(() => import("./playground.tsx").then(({ Playground }) => ({ default: Playground })));
+const GuestPlayground = lazy(() => import("./playground.tsx").then(({ GuestPlayground }) => ({ default: GuestPlayground })));
 
-interface PageProps { snapshot: Snapshot; wallet: Wallet }
+/** Without a session the wallet is the test account, and there is none until the first question. */
+interface PageProps { snapshot: Snapshot; wallet?: Wallet }
 
-const PAGES: Record<string, { title: string; about: string; page: (props: PageProps & { money: Money }) => ReactNode }> = {
-  "/console": { title: "Overview", about: "Payments for AI answers, read from Stellar testnet.", page: Overview },
-  "/console/playground": { title: "Playground", about: "Ask with your own wallet. Every block you pay for is a real payment on testnet.", page: (props) => <Playground {...props} /> },
-  "/console/usage": { title: "Usage", about: "What was sold, how much of each deposit was used and what the network charged.", page: Usage },
+const PAGES: Record<string, { title: string; about: string; page: (props: PageProps & { money?: Money }) => ReactNode; private?: boolean }> = {
+  "/console": { title: "Overview", about: "Payments for AI answers, read from Stellar testnet.", page: Overview, private: true },
+  "/console/playground": { title: "Playground", about: "Pay for each block of the answer as it arrives.", page: ({ snapshot, wallet, money }) => <Playground provider={snapshot.provider} wallet={wallet!} money={money!} /> },
+  "/console/usage": { title: "Usage", about: "What was sold, how much of each deposit was used and what the network charged.", page: Usage, private: true },
   "/console/models": { title: "Models", about: "What this provider sells, and the parameters it accepts.", page: Models },
   "/console/payments": { title: "Payments", about: "Open one to see how each block was paid, and check it yourself.", page: Payments },
   "/console/api": { title: "API", about: "Use it from your app, or make the five requests yourself.", page: Api },
@@ -36,9 +39,14 @@ export function Console({ path }: { path: string }) {
   const payment = /^\/console\/payments\/([0-9a-f]{64})$/.exec(path)?.[1];
   const current = PAGES[payment ? "/console/payments" : path] ?? PAGES["/console"]!;
   const signedIn = session.status === "in" && wallet ? { session, wallet } : undefined;
-  if (!signedIn && !payment) {
-    return <Gate {...(session.status === "out" && session)} connect={connect} />;
+  const guest = useGuest();
+  const [signingIn, setSigningIn] = useState(false);
+  // Google comes back to this page while the session is still being opened.
+  const atTheGate = session.status === "out" && (signingIn || session.busy !== undefined || session.error !== undefined);
+  if (!signedIn && !payment && (current.private || atTheGate)) {
+    return <Gate {...(session.status === "out" && session)} connect={connect} onGuest={() => { setSigningIn(false); disconnect(); navigate("/console/playground"); }} />;
   }
+  const lent = current.title === "Playground" && !signedIn;
   const trouble = error !== undefined && <p className="notice" role="alert">{explain(error, "en")} The console tries again every few seconds.</p>;
   return (
     <div className="console">
@@ -53,13 +61,13 @@ export function Console({ path }: { path: string }) {
         {signedIn && (
           <div className="account">
             <a href={links.account(signedIn.wallet.address)} title={signedIn.wallet.address}>{short(signedIn.wallet.address)}</a>
-            <button type="button" onClick={disconnect}>Sign out</button>
+            <button type="button" onClick={() => { setSigningIn(false); disconnect(); }}>Sign out</button>
           </div>
         )}
         <p>Stellar testnet<br /><a href={snapshot && links.contract(snapshot.provider.contract)}>See the contract</a></p>
       </aside>
       <main>
-        {payment ? <Payment key={payment} id={payment} snapshot={snapshot}>{trouble}</Payment> : signedIn && (
+        {payment ? <Payment key={payment} id={payment} snapshot={snapshot}>{trouble}</Payment> : (
           <>
             <header>
               <div>
@@ -67,16 +75,28 @@ export function Console({ path }: { path: string }) {
                 <p>{current.about}</p>
               </div>
               {current.page === Overview && <Link href="/console/playground" className="button dark">Open playground</Link>}
+              {lent && (
+                <div className="lent">
+                  <span>Test account{guest.balance !== undefined && `, ${amount(guest.balance)} USDC`}</span>
+                  <button type="button" className="quiet" onClick={() => setSigningIn(true)}>Use my wallet</button>
+                </div>
+              )}
             </header>
             {trouble}
-            {!signedIn.session.testnet && <p className="notice" role="alert">{signedIn.session.account.name} is on another network. Switch it to Testnet to ask or to take money back.</p>}
-            <Funds key={signedIn.wallet.address} wallet={signedIn.wallet} silent={byPrivy(signedIn.session.account.id)} always={current.title === "Playground"}>
-              {(money) => snapshot ? (
-                <Suspense fallback={<p className="notice">Opening…</p>}>
-                  <current.page snapshot={snapshot} wallet={signedIn.wallet} money={money} />
-                </Suspense>
-              ) : !error && <p className="notice">Reading the network…</p>}
-            </Funds>
+            {signedIn && !signedIn.session.testnet && <p className="notice" role="alert">{signedIn.session.account.name} is on another network. Switch it to Testnet to ask or to take money back.</p>}
+            {!snapshot ? !error && <p className="notice">Reading the network…</p> : lent ? (
+              <Suspense fallback={<p className="notice">Opening…</p>}>
+                <GuestPlayground provider={snapshot.provider} guest={guest} />
+              </Suspense>
+            ) : !signedIn ? <current.page snapshot={snapshot} wallet={guest.wallet} /> : (
+              <Funds key={signedIn.wallet.address} wallet={signedIn.wallet} silent={byPrivy(signedIn.session.account.id)} always={current.title === "Playground"}>
+                {(money) => (
+                  <Suspense fallback={<p className="notice">Opening…</p>}>
+                    <current.page snapshot={snapshot} wallet={signedIn.wallet} money={money} />
+                  </Suspense>
+                )}
+              </Funds>
+            )}
           </>
         )}
       </main>
@@ -114,7 +134,7 @@ const SolanaMark = () => (
   </svg>
 );
 
-function Gate({ busy, error, connect }: { busy?: Way; error?: string; connect: (way: Way) => void }) {
+function Gate({ busy, error, connect, onGuest }: { busy?: Way; error?: string; connect: (way: Way) => void; onGuest: () => void }) {
   return (
     <div className="gate">
       <Backdrop />
@@ -146,6 +166,7 @@ function Gate({ busy, error, connect }: { busy?: Way; error?: string; connect: (
           )}
         </div>
         {error && <p role="alert">{error}</p>}
+        <button type="button" className="quiet" onClick={onGuest}>Try it with a test account</button>
       </main>
     </div>
   );
@@ -164,7 +185,8 @@ function Choice<T extends string>({ label, options, value, onChange }: {
 }
 
 /** The view opens on the channels of the wallet, or on everyone's while it has none. */
-function useView({ snapshot, wallet: { address } }: PageProps): [View, ReactNode] {
+function useView({ snapshot, wallet }: PageProps): [View, ReactNode] {
+  const address = wallet?.address;
   const [period, setPeriod] = useState<Period>("7d");
   const [chosen, setChosen] = useState<"all" | "mine">();
   const mine = useMemo(
@@ -344,7 +366,7 @@ function PaymentTable({ channels, snapshot, wallet }: PageProps & { channels: Ch
               <td><Asked texts={runs.flatMap((run) => (run.channel === channel.id && run.text) || [])} /></td>
               <td>{modelOf(channel, snapshot.provider)?.name ?? "Other provider"}</td>
               <td><span className={`state ${channel.state}`}>{STATES[channel.state]}</span>
-                {channel.state === "refundable" && channel.buyer === wallet.address && <TakeBack channel={channel.id} contract={snapshot.provider.contract} wallet={wallet} lang="en" busy="Sign it in your wallet" />}
+                {channel.state === "refundable" && channel.buyer === wallet?.address && <TakeBack channel={channel.id} contract={snapshot.provider.contract} wallet={wallet} lang="en" busy="Taking it back" />}
               </td>
               <td><Meter part={blocksOf(channel)} whole={channel.maxBlocks} text={`${blocksOf(channel)} of ${channel.maxBlocks}`} /></td>
               <td className="number">{amount(channel.deposit)}</td>
@@ -370,7 +392,7 @@ function Payments({ snapshot, wallet }: PageProps) {
   const [whose, setWhose] = useState<"all" | "mine">("all");
   const [state, setState] = useState<State | "all">("all");
   const [count, setCount] = useState(PAGE);
-  const channels = snapshot.channels.filter((channel) => (state === "all" || channel.state === state) && (whose === "all" || channel.buyer === wallet.address));
+  const channels = snapshot.channels.filter((channel) => (state === "all" || channel.state === state) && (whose === "all" || channel.buyer === wallet?.address));
   return (
     <>
       <div className="filters">
@@ -440,7 +462,7 @@ function Api({ snapshot: { provider } }: { snapshot: Snapshot }) {
         <div className="code"><pre tabIndex={0}><code>{PROXY}</code></pre><Copy text={PROXY} /></div>
         <p>Then change the base URL of your client:</p>
         <div className="code"><pre tabIndex={0}><code>{CLIENT}</code></pre><Copy text={CLIENT} /></div>
-        <p className="note">It pays from its own testnet account, not from the wallet you connected here.</p>
+        <p className="note">It pays from its own testnet account, not from the one you use here.</p>
       </section>
       <ol className="requests">
         {requests.map(([title, code]) => <li key={title} className="panel"><div className="panel-head"><h2>{title}</h2><Copy text={code!} /></div><pre><code>{code}</code></pre></li>)}
