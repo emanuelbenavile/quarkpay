@@ -17,6 +17,8 @@ const SECTIONS = [
   ["endpoints", "Endpoints"],
   ["errors", "Errors"],
   ["contract", "The contract"],
+  ["costs", "What it costs"],
+  ["mpp", "QuarkPay or MPP"],
   ["limits", "Limits"],
 ] as const;
 
@@ -50,6 +52,31 @@ const CONTRACT_ERRORS = [
   "ChannelNotFound", "InvalidPrice", "InvalidBlocks", "InvalidDeadline", "DepositOverflow", "NothingToClaim",
   "OverCap", "Expired", "NotExpired", "WrongKey", "ChannelExists",
 ];
+
+/** Averages of the testnet events in /channels on December 30, 2026, with XLM at $0.11. */
+const FEES = [
+  ["Open", "Buyer", "0.0133 XLM", "$0.0015"],
+  ["Claim", "Provider", "0.0010 XLM", "$0.0001"],
+  ["Recover, if something is left", "Buyer", "0.0009 XLM", "$0.0001"],
+  ["Whole channel", "", "0.0151 XLM", "$0.0017"],
+] as const;
+
+const SHARES = [
+  ["1", "0.01 USDC", "17%"],
+  ["5", "0.05 USDC", "3.3%"],
+  ["20", "0.20 USDC", "0.8%"],
+  ["40", "0.40 USDC", "0.4%"],
+] as const;
+
+const COMPARISON = [
+  ["Use it when", "You already trust the provider.", "You do not know the provider."],
+  ["To collect, the provider needs", "Your signature.", "Your signature and the key that opens what you paid for."],
+  ["If you sign and nothing comes", "The provider can still collect that voucher.", "It can only collect by publishing the key, and you open the block with it."],
+  ["What it sells", "Any API.", "AI text, in blocks."],
+  ["Adding money to an open channel", "Yes.", "No, you open another."],
+  ["Getting the rest back", "When the provider closes, or after a waiting period if it does not.", "After the deadline."],
+  ["Integration", "A shared protocol with its own SDK.", "A local endpoint in the OpenAI format, or our HTTP API."],
+] as const;
 
 const LIMITS = [
   ["Quality", "The contract proves that the key is right, not that the text is. If a block is wrong, stop signing: you lose that block, not the deposit."],
@@ -118,6 +145,18 @@ export function Docs() {
               <h3>Contract errors</h3>
               <ol className="codes">{CONTRACT_ERRORS.map((name, i) => <li key={name}><span>{i + 1}</span><code>{name}</code></li>)}</ol>
             </Section>
+            <Section id="costs">
+              <p>Opening a block has no network fee. The fees are for the channel, however many blocks or questions it covers:</p>
+              <Table plain head={["Transaction", "Who pays", "Average fee", "In dollars"]} rows={FEES} />
+              <p>The bigger the channel, the less they weigh. With blocks at 0.01 USDC:</p>
+              <Table plain head={["Blocks paid", "Paid for the AI", "Fees, as a share of that"]} rows={SHARES} />
+              <p>So put several questions on one deposit. These are averages of 636 testnet transactions, read on December 30, 2026, with XLM at $0.11. Mainnet fees can be different.</p>
+            </Section>
+            <Section id="mpp">
+              <p>An <a href="https://github.com/stellar-experimental/one-way-channel" target="_blank" rel="noreferrer">MPP session</a> also takes one deposit and one signed voucher at a time, with few transactions. Choose by how much you trust the provider:</p>
+              <Table plain head={["", "MPP session", "QuarkPay"]} rows={COMPARISON} />
+              <p>MPP does more and is simpler for the provider, which does not have to lock anything. QuarkPay adds one thing: the contract does not pay without the key. Neither contract is audited.</p>
+            </Section>
             <Section id="limits">
               <dl>{LIMITS.map(([name, text]) => <div key={name}><dt>{name}</dt><dd>{text}</dd></div>)}</dl>
             </Section>
@@ -136,13 +175,13 @@ function Code({ text }: { text: string }) {
   return <div className="code"><pre tabIndex={0}><code>{text}</code></pre><Copy text={text} /></div>;
 }
 
-/** The first column is code when it names a request or a function. */
-function Table({ head, rows }: { head: string[]; rows: readonly (readonly string[])[] }) {
+/** The first column is code, as it names a request or a function, unless the table is plain. */
+function Table({ head, rows, plain }: { head: string[]; rows: readonly (readonly string[])[]; plain?: boolean }) {
   return (
-    <table>
+    <table className={plain ? "plain" : undefined}>
       <thead><tr>{head.map((name) => <th key={name} scope="col">{name}</th>)}</tr></thead>
       <tbody>{rows.map(([first, ...rest]) => (
-        <tr key={first}><th scope="row"><code>{first}</code></th>{rest.map((text, i) => <td key={i} data-label={head[i + 1]}>{text}</td>)}</tr>
+        <tr key={first}><th scope="row">{plain ? first : <code>{first}</code>}</th>{rest.map((text, i) => <td key={i} data-label={head[i + 1]}>{text}</td>)}</tr>
       ))}</tbody>
     </table>
   );

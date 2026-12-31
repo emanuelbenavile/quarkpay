@@ -25,7 +25,7 @@ export const TEXTS: Record<Lang, Copy> = {
       text: "El proveedor solo cobra si entrega la llave que abre tu respuesta.",
     },
     steps: [
-      { title: "Pones un tope", text: "Guardas 0,05 USDC en el contrato. Es lo máximo que puede costar tu respuesta." },
+      { title: "Pones un tope", text: "Guardas 0,05 USDC en el contrato. Te sirve para varias preguntas y nunca pagas más que eso." },
       { title: "Pagas por partes", text: "Cada 0,01 USDC trae la llave de un bloque: hasta 100 tokens de tu respuesta." },
       { title: "Recuperas lo que no usaste", text: "Pagaste 0,03 USDC. Los otros 0,02 vuelven a ti cuando vence el plazo." },
     ],
@@ -67,7 +67,7 @@ export const TEXTS: Record<Lang, Copy> = {
       text: "The provider only gets paid by handing over the key that opens your answer.",
     },
     steps: [
-      { title: "Set a cap", text: "Put 0.05 USDC in the contract. It’s the most your answer can cost." },
+      { title: "Set a cap", text: "Put 0.05 USDC in the contract. It covers several questions, and you never pay more than that." },
       { title: "Pay piece by piece", text: "Each 0.01 USDC brings the key to one block: up to 100 tokens of your answer." },
       { title: "Get back what you didn’t use", text: "You paid 0.03 USDC. The other 0.02 comes back to you once the deadline passes." },
     ],
@@ -109,7 +109,7 @@ export const TEXTS: Record<Lang, Copy> = {
       text: "O provedor só recebe se entregar a chave que abre a sua resposta.",
     },
     steps: [
-      { title: "Você define um teto", text: "Guarda 0,05 USDC no contrato. É o máximo que a sua resposta pode custar." },
+      { title: "Você define um teto", text: "Guarda 0,05 USDC no contrato. Serve para várias perguntas, e você nunca paga mais do que isso." },
       { title: "Paga por partes", text: "Cada 0,01 USDC traz a chave de um bloco: até 100 tokens da sua resposta." },
       { title: "Recupera o que não usou", text: "Você pagou 0,03 USDC. Os outros 0,02 voltam para você quando o prazo vence." },
     ],
