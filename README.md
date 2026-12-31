@@ -60,6 +60,7 @@ node scripts/first-answer.ts "What is a payment channel?"
 | Pay up front | The buyer | The buyer already paid | One per payment |
 | Pay at the end | The provider | Nothing to pay, but the buyer can also keep a good answer and not pay | One per payment |
 | Pay by meter | Whoever trusts the count | Tokens are counted, delivery is not proven | Depends on the meter |
+| [MPP session on Stellar](https://github.com/stellar-experimental/one-way-channel) | The buyer, one voucher at a time | The loss is one voucher, but the provider can still collect it: the contract checks the signature, not the delivery | Open and close, for many requests |
 | **QuarkPay** | **Nobody, beyond one block** | **The provider cannot collect a block without publishing its key** | **Open, claim and, if something is left, recover, for one question or several** |
 
 ## Proof on testnet
