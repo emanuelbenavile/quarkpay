@@ -94,11 +94,11 @@ export class ClaimQueue extends DurableObject<Env> {
     const taken = await answer.takeVoucher(urgent);
     if (!taken) return undefined;
     if ("later" in taken) return taken.later;
-    const { claim } = taken;
+    const { claim, to } = taken;
     let hash: string | undefined;
     try {
       const until = Math.min(startedAt + SLOT_MS, deadline);
-      hash = await before(until, sendClaim(this.env, claim, until));
+      hash = await before(until, sendClaim(this.env, claim, until, to));
     } catch (error) {
       if (!(error instanceof Rejected)) throw error;
       // "Nothing to claim" means that an earlier try was paid and its reply got lost.

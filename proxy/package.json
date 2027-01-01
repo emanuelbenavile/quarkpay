@@ -1,7 +1,7 @@
 {
   "name": "quarkpay",
-  "version": "0.1.0",
-  "description": "Pay AI on delivery: an endpoint in OpenAI's format on your machine that pays for each block of an answer as it opens. Stellar testnet only.",
+  "version": "0.2.0",
+  "description": "Pay only for what arrives: an endpoint on your machine for AI models, in OpenAI's format, and for images, voice, translation and other APIs. Stellar testnet only.",
   "type": "module",
   "license": "Apache-2.0",
   "homepage": "https://quarkpay.emanuel-benavides.workers.dev",

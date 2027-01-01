@@ -5,13 +5,19 @@ import type { Channel, Claim } from "../../protocol/channel.ts";
 import { toHex } from "../../protocol/hex.ts";
 import { anchorOf, keyOf } from "../../protocol/keychain.ts";
 import { contentHash, questionMessage } from "../../protocol/question.ts";
+import { type Input, requestHash, writeDelivery } from "../../protocol/request.ts";
 import { contractAccepts } from "../../protocol/signature.ts";
 import { voucherMessage } from "../../protocol/voucher.ts";
 import { MARGIN_MS, SLOT_MS } from "./claim-queue.ts";
 import { isQuotaError, QUOTA_USED_UP } from "./free-quota.ts";
-import { answerInBlocks, type Message } from "./models.ts";
+import { answerInBlocks, type Message, models } from "./models.ts";
+import { CALL_MS, NotDelivered } from "./outside.ts";
 import { lastKeyOf, type Quote } from "./quote.ts";
+import { ownServices, parseInput, type Service } from "./services.ts";
 import { contractId, providerAddress, readChannel, Rejected } from "./stellar.ts";
+
+/** What is asked: something to a model, or one call to a service. */
+export type Request = { messages: Message[]; temperature: number } | { input: Input };
 
 /** One question, signed by whoever opened the channel. */
 export interface Order {
@@ -22,8 +28,7 @@ export interface Order {
   first: number;
   /** Most blocks its answer can have. */
   blocks: number;
-  messages: Message[];
-  temperature: number;
+  request: Request;
   signature: Uint8Array;
 }
 
@@ -31,9 +36,11 @@ interface Sale {
   quote: Quote;
   channel: Uint8Array;
   sessionKey: Uint8Array;
+  /** What the channel pays. Missing in the sales from before there were other providers. */
+  provider?: string;
 }
 /** What stays public after the deadline, next to the signature of every paid block. */
-type Kept = Pick<Sale, "quote" | "channel">;
+type Kept = Pick<Sale, "quote" | "channel" | "provider">;
 interface Voucher {
   blocks: number;
   signature: Uint8Array;
@@ -113,7 +120,8 @@ export class Answer extends DurableObject<Env> {
 
   /** Starts the model once per question. The first one also checks on chain that the channel can pay. */
   async ask(order: Order): Promise<Refusal | undefined> {
-    const { quote, channel, number, first, blocks } = order;
+    const { quote, channel, number, first, blocks, request } = order;
+    const service = "input" in request ? await findService(this.env, quote.model) : undefined;
     let sale = this.#store.get<Sale>("sale");
     if (!sale) {
       let found: Channel;
@@ -124,16 +132,18 @@ export class Answer extends DurableObject<Env> {
         if (error instanceof Rejected) return { error: error.message, status: 422 };
         throw error;
       }
-      const problem = this.#problemWith(found, quote, anchorOf(await lastKeyOf(this.env, quote), quote.max_blocks));
+      const provider = service?.pay_to ?? providerAddress(this.env);
+      const problem = this.#problemWith(found, quote, provider, anchorOf(await lastKeyOf(this.env, quote), quote.max_blocks));
       if (problem) return { error: problem, status: 422 };
-      sale = { quote, channel, sessionKey: found.terms.session_key };
+      sale = { quote, channel, sessionKey: found.terms.session_key, provider };
     }
     const lastKey = await lastKeyOf(this.env, quote);
 
     // Nothing waits from here to the last write, so two requests cannot mix.
     sale = this.#store.get<Sale>("sale") ?? sale;
     if (toHex(sale.channel) !== toHex(channel)) return { error: "this quote already has a channel", status: 409 };
-    const content = contentHash(quote.model, order.messages, order.temperature);
+    const content = "input" in request
+      ? requestHash(quote.model, request.input) : contentHash(quote.model, request.messages, request.temperature);
     const message = questionMessage(this.env.NETWORK_PASSPHRASE, contractId, channel, { number, first, blocks, content });
     if (!verify(message, order.signature, sale.sessionKey)) return { error: "the question is not signed by the buyer", status: 422 };
 
@@ -143,7 +153,13 @@ export class Answer extends DurableObject<Env> {
       return same ? undefined : { error: "that number has another question", status: 409 };
     }
     if (asked && number < asked.number) return { error: "that question is old", status: 409 };
-    if (isTooLate(quote.deadline)) return { error: TOO_LATE, status: 409 };
+    if ("input" in request) {
+      if (!service) return { error: "this service is not sold anymore", status: 409 };
+      if (blocks !== 1) return { error: "a call to a service is one block", status: 422 };
+      if (!parseInput(service.fields, request.input)) return { error: "the service takes other fields or values", status: 422 };
+    } else if (!models.some(({ id }) => id === quote.model)) return { error: "a service takes fields, not messages", status: 422 };
+    // A call can take all of its time, and then it still has to be paid.
+    if (isTooLate(quote.deadline - (service ? CALL_MS / 1_000 : 0))) return { error: TOO_LATE, status: 409 };
     const written = this.#written();
     if (written > this.#paid()) {
       const sealed = this.#store.get<Uint8Array>(blockName(written))!;
@@ -152,6 +168,7 @@ export class Answer extends DurableObject<Env> {
     if (first !== written + 1) return { error: `the next block is ${written + 1}`, status: 409 };
     if (written + blocks > quote.max_blocks) return { error: "the channel does not have that many blocks left", status: 409 };
 
+    if (!this.#store.get<Sale>("sale")) void this.#announce(channel, quote.model);
     this.#store.put<Sale>("sale", sale);
     this.#store.put<Asked>("asked", { number, first, blocks, content: toHex(content) });
     this.#store.delete("end");
@@ -226,7 +243,7 @@ export class Answer extends DurableObject<Env> {
    * The queue calls this when the turn of this channel comes, and the turn is over unless
    * the buyer is still paying and it can wait. Returns nothing if there is nothing to collect.
    */
-  async takeVoucher(urgent: boolean): Promise<{ claim: Claim } | { later: number } | undefined> {
+  async takeVoucher(urgent: boolean): Promise<{ claim: Claim; to?: string } | { later: number } | undefined> {
     const sale = this.#store.get<Sale>("sale");
     if (!sale) return undefined;
     const voucher = this.#store.get<Voucher>("voucher");
@@ -237,7 +254,9 @@ export class Answer extends DurableObject<Env> {
     if (!owed) return undefined;
     const { blocks, signature } = voucher;
     const key = keyOf(await lastKeyOf(this.env, sale.quote), sale.quote.max_blocks, blocks);
-    return { claim: { id: sale.channel, blocks, signature, key } };
+    const { channel: id, provider } = sale;
+    // A contract, and not an account, is the payout contract of somebody else.
+    return { claim: { id, blocks, signature, key }, ...(provider?.startsWith("C") && { to: provider }) };
   }
 
   /** The queue calls this when the payment is in a ledger. There is no hash if an earlier try had been paid. */
@@ -258,7 +277,7 @@ export class Answer extends DurableObject<Env> {
     const lastKey = await lastKeyOf(this.env, quote);
     return {
       channel: kept.channel,
-      provider: providerAddress(this.env),
+      provider: kept.provider ?? providerAddress(this.env),
       model: quote.model,
       price_per_block: quote.price_per_block,
       max_blocks: quote.max_blocks,
@@ -285,19 +304,19 @@ export class Answer extends DurableObject<Env> {
     const claimed = this.#store.get<number>("claimed") ?? 0;
     if (this.#paid() > claimed) this.#log("lost", { voucher: this.#paid(), claimed });
     this.#draft = undefined;
-    const { quote, channel } = sale;
+    const { quote, channel, provider } = sale;
     if ([...this.#store.list({ prefix: "signature:" })].length === 0) await this.ctx.storage.deleteAll();
     else {
       for (const [name] of [...this.#store.list()]) if (!name.startsWith("signature:")) this.#store.delete(name);
-      this.#store.put<Kept>("kept", { quote, channel });
+      this.#store.put<Kept>("kept", { quote, channel, ...(provider && { provider }) });
       await this.ctx.storage.setAlarm(quote.deadline * 1_000 + KEPT_MS);
     }
     this.#wake();
   }
 
-  #problemWith({ terms, claimed_blocks }: Channel, quote: Quote, anchor: Uint8Array): string | undefined {
+  #problemWith({ terms, claimed_blocks }: Channel, quote: Quote, provider: string, anchor: Uint8Array): string | undefined {
     if (toHex(terms.anchor) !== toHex(anchor)) return "the channel has another anchor";
-    if (terms.provider !== providerAddress(this.env)) return "the channel pays another provider";
+    if (terms.provider !== provider) return "the channel pays another provider";
     if (terms.token !== this.env.TOKEN) return "the channel pays with another token";
     if (terms.price_per_block !== BigInt(quote.price_per_block)) return "the channel has another price";
     if (terms.max_blocks !== quote.max_blocks) return "the channel has another number of blocks";
@@ -307,11 +326,13 @@ export class Answer extends DurableObject<Env> {
     return undefined;
   }
 
-  async #write({ quote, blocks, messages, temperature }: Order, draft: Draft): Promise<void> {
+  async #write({ quote, blocks, request }: Order, draft: Draft): Promise<void> {
     let error: string | undefined;
     try {
+      const answer = "input" in request ? deliver(this.env, quote.model, request.input)
+        : answerInBlocks(this.env.AI, quote.model, blocks, request.messages, request.temperature);
       let texts = 0;
-      for await (const text of answerInBlocks(this.env.AI, quote.model, blocks, messages, temperature)) {
+      for await (const text of answer) {
         // The buyer is not interested anymore, so the model does not have to finish.
         if (this.#draft !== draft) return;
         draft.texts.push(text);
@@ -320,8 +341,9 @@ export class Answer extends DurableObject<Env> {
       }
       if (texts === 0) error = "the model returned nothing";
     } catch (cause) {
-      this.#log("model failed", { error: String(cause) });
-      error = isQuotaError(cause) ? QUOTA_USED_UP : "the model stopped";
+      this.#log("nothing delivered", { product: quote.model, error: String(cause) });
+      error = cause instanceof NotDelivered ? cause.message : isQuotaError(cause) ? QUOTA_USED_UP
+        : "input" in request ? "the service failed" : "the model stopped";
     }
     draft.end = { ...(error && { error }) };
     void this.#seal();
@@ -393,9 +415,36 @@ export class Answer extends DurableObject<Env> {
     return this.#store.get<Voucher>("voucher")?.blocks ?? 0;
   }
 
+  /** The history shows what each channel buys. Nobody waits for it, and the sale is good without it. */
+  async #announce(channel: Uint8Array, product: string): Promise<void> {
+    try {
+      await this.env.HISTORY.getByName("all").sold(toHex(channel), product);
+    } catch (error) {
+      this.#log("not in the history", { error: String(error) });
+    }
+  }
+
   #log(event: string, details: object): void {
     console.log(JSON.stringify({ answer: this.ctx.id.name, event, ...details }));
   }
+}
+
+/** More than this does not fit in one stored value once it is locked. */
+const MAX_DELIVERY = 1_900_000;
+
+/** A service by its id: one of QuarkPay, or one that somebody else sells. */
+export const findService = async (env: Env, id: string): Promise<Service | undefined> =>
+  ownServices.find((service) => service.id === id) ?? (await env.MARKET.getByName("all").find(id));
+
+/** One call, as the only block of its answer. A failure throws before there is anything to lock. */
+async function* deliver(env: Env, id: string, input: Input): AsyncGenerator<string> {
+  const own = ownServices.find((service) => service.id === id);
+  const result = own ? { delivery: await own.call(env.AI, input, env.LOCAL_APIS === "yes") }
+    : await env.MARKET.getByName("all").call(id, input);
+  if ("error" in result) throw new NotDelivered(result.error);
+  const text = writeDelivery(result.delivery);
+  if (new TextEncoder().encode(text).length > MAX_DELIVERY) throw new NotDelivered("the result is too large");
+  yield text;
 }
 
 const signatureName = (block: number) => `signature:${String(block).padStart(4, "0")}`;

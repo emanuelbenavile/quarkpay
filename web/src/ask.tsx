@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { type Block, buy, findChannel, type OpenChannel, recover, type Purchase } from "./buyer.ts";
+import { CALL } from "./call-copy.ts";
 import type { Lang } from "./copy.ts";
 import { amount, claimTxOf, getJson, links, short, toChannels, type Channel, type Provider } from "./data.ts";
 import { explain } from "./errors.ts";
@@ -16,7 +17,7 @@ const TEMPERATURES = [0, 0.3, 0.6, 1, 1.5, 2];
 const CHANNEL_BLOCKS = 40;
 const CHANNEL_SECONDS = 900;
 /** How long the wallet has to sign before the page says that its window may be blocked. */
-const SIGN_WAIT_MS = 4_000;
+export const SIGN_WAIT_MS = 4_000;
 /** How long the page waits for a key before it lets the visitor go on. The search does not stop. */
 const KEY_WAIT_MS = 30_000;
 
@@ -97,8 +98,23 @@ export function useCountdown(until: number | undefined): number {
 
 export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
+/** Takes back what is left in a channel after its deadline. */
+export function useTakeBack(provider: Provider, wallet: Wallet | undefined, channel: string | undefined, lang: Lang, onMoved?: () => void) {
+  const [back, setBack] = useState<{ tx?: string; busy?: boolean; error?: string }>({});
+  const takeBack = async () => {
+    setBack({ busy: true });
+    try {
+      setBack({ tx: (await recover(wallet!, provider.contract, channel!)).tx });
+      onMoved?.();
+    } catch (error) {
+      setBack({ error: explain(error, lang) });
+    }
+  };
+  return { back, takeBack };
+}
+
 /** What the ledger says about this channel. The page asks until it is settled. */
-function useOnChain(channel: string | undefined, settled: (channel: Channel) => boolean): Channel | undefined {
+export function useOnChain(channel: string | undefined, settled: (channel: Channel) => boolean): Channel | undefined {
   const [found, setFound] = useState<Channel>();
   const isSettled = useRef(settled);
   isSettled.current = settled;
@@ -142,9 +158,11 @@ interface AskProps {
   onMoved?: () => void;
   /** The deposit of the question on screen, whose receipt already offers to take the rest back. */
   onOpen?: (channel: string | undefined) => void;
+  /** The deposits already open, when the page keeps them for longer than this form. */
+  channels?: OpenChannel[];
 }
 
-export function Ask({ wallet, provider, lang, desk = false, prepare, preparing, balance, onMoved, onOpen }: AskProps) {
+export function Ask({ wallet, provider, lang, desk = false, prepare, preparing, balance, onMoved, onOpen, channels: kept }: AskProps) {
   const t = TEXT[lang];
   const [question, setQuestion] = useState(FIRST[lang]);
   const [model, setModel] = useState(provider.models[0]!.id);
@@ -152,7 +170,7 @@ export function Ask({ wallet, provider, lang, desk = false, prepare, preparing, 
   const [temperature, setTemperature] = useState(0.6);
   const [purchase, setPurchase] = useState<Purchase>();
   const stop = useRef<AbortController>(undefined);
-  const channels = useRef<OpenChannel[]>([]);
+  const channels = useRef<OpenChannel[]>(kept ?? []);
   const [asked, setAsked] = useState(0);
   const [waited, setWaited] = useState(false);
   const [account, setAccount] = useState<{ busy?: boolean; error?: unknown }>({});
@@ -287,7 +305,7 @@ export function Ask({ wallet, provider, lang, desk = false, prepare, preparing, 
           </section>
           <Spent price={price} opened={0} maxBlocks={maxBlocks} rows={[["Deposit in the contract", "Not yet"], ...(balance === undefined ? [] : [["Still yours", `${usdc(balance, lang)} USDC`] as [string, string]])]}>
             {note}
-            <Vouchers price={price} size={provider.tokens_per_block} blocks={[]} out={[]} />
+            <Vouchers price={price} empty={perToken(provider)} blocks={[]} out={[]} />
           </Spent>
         </div>
       ))}
@@ -296,12 +314,13 @@ export function Ask({ wallet, provider, lang, desk = false, prepare, preparing, 
 }
 
 /** What this answer has cost so far, one segment per block. */
-function Spent({ price, opened, maxBlocks, rows, children }: { price: bigint; opened: number; maxBlocks: number; rows: [string, string][]; children: ReactNode }) {
+export function Spent({ title = "Spent on this answer", price, opened, maxBlocks, rows, children, lang = "en" }: { title?: string; lang?: Lang; price: bigint; opened: number; maxBlocks: number; rows: [string, string][]; children: ReactNode }) {
+  const t = CALL[lang];
   return (
-    <section className="spent" aria-label="Payment">
-      <h2>Spent on this answer</h2>
-      <p className="sum"><strong>{usdc(price * BigInt(opened), "en")}</strong> of {usdc(price * BigInt(maxBlocks), "en")} USDC</p>
-      <p className="blocks" role="img" aria-label={`${opened} of ${maxBlocks} blocks paid`}>
+    <section className="spent" aria-label={t.payment}>
+      <h2>{title}</h2>
+      <p className="sum"><strong>{usdc(price * BigInt(opened), lang)}</strong> {t.of} {usdc(price * BigInt(maxBlocks), lang)} USDC</p>
+      <p className="blocks" role="img" aria-label={t.blocksPaid(opened, maxBlocks)}>
         {Array.from({ length: maxBlocks }, (_, i) => <i key={i} data-paid={i < opened || undefined} />)}
       </p>
       <dl>{rows.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
@@ -310,26 +329,29 @@ function Spent({ price, opened, maxBlocks, rows, children }: { price: bigint; op
   );
 }
 
+const perToken = ({ tokens_per_block }: Provider) => `You sign one for each block of up to ${tokens_per_block} tokens, and its words come out.`;
+
 /** The payments of this answer as they are signed, the last one first. `out` is how much of each block is on screen. */
-function Vouchers({ price, size, blocks, out, channel }: { price: bigint; size: number; blocks: Block[]; out: number[]; channel?: Channel }) {
+export function Vouchers({ price, empty, seller = "The AI", blocks, out, channel, lang = "en" }: { lang?: Lang; price: bigint; empty: string; seller?: string; blocks: Block[]; out: number[]; channel?: Channel }) {
+  const t = CALL[lang];
   const signed = blocks.flatMap((block, i) => (block.signature ? [{ ...block, signature: block.signature, out: out[i] ?? 0 }] : []));
   return (
     <div className="vouchers">
-      <h2>Signed vouchers{signed.length > 0 && <span>{signed.length}</span>}</h2>
-      {signed.length === 0 ? <p className="note">You sign one for each block of up to {size} tokens, and its words come out.</p> : (
+      <h2>{t.vouchers}{signed.length > 0 && <span>{signed.length}</span>}</h2>
+      {signed.length === 0 ? <p className="note">{empty}</p> : (
         <ol reversed>
           {signed.reverse().map(({ number, signature, key, out }) => {
             const tx = claimTxOf(channel, number);
             return (<li key={number}>
-              <p><b>Block {number}</b><span data-checked={key !== undefined || undefined}>{key ? "Key checked" : "Waiting for its key"}</span></p>
-              <p><code title={signature}>{short(signature)}</code><span>{usdc(price * BigInt(number), "en")} USDC in total</span></p>
-              {key && <p>{tx ? <a href={links.tx(tx)} target="_blank" rel="noreferrer" aria-label={`Block ${number} on Stellar`}>See it on Stellar</a> : "Not collected yet"}</p>}
+              <p><b>{t.block} {number}</b><span data-checked={key !== undefined || undefined}>{key ? t.checked : t.keyless}</span></p>
+              <p><code title={signature}>{short(signature)}</code><span>{usdc(price * BigInt(number), lang)} {t.total}</span></p>
+              {key && <p>{tx ? <a href={links.tx(tx)} target="_blank" rel="noreferrer" aria-label={`${t.block} ${number}: ${t.onStellar}`}>{t.onStellar}</a> : t.uncollected}</p>}
               <i style={{ transform: `scaleX(${out})` }} />
             </li>);
           })}
         </ol>
       )}
-      {signed.length > 0 && <p className="note">The AI collects them together, so several blocks can share one transaction.</p>}
+      {signed.length > 0 && <p className="note">{t.together(seller)}</p>}
     </div>
   );
 }
@@ -343,7 +365,7 @@ function Result({ purchase, late, desk, note, wallet, provider, lang, onMoved }:
   const paid = price * BigInt(channelOpened);
   const left = deposit - paid;
   const wait = useCountdown((over || late) && channel && left > 0n ? purchase.deadline : undefined);
-  const [back, setBack] = useState<{ tx?: string; busy?: boolean; error?: string }>({});
+  const { back, takeBack } = useTakeBack(provider, wallet, channel, lang, onMoved);
   const [useful, setUseful] = useState<boolean>();
   const signing = purchase.sign !== undefined;
   const [unsigned, setUnsigned] = useState(false);
@@ -371,15 +393,6 @@ function Result({ purchase, late, desk, note, wallet, provider, lang, onMoved }:
     : stage === "finished" ? (purchase.stopped ? t.stopped : t.finished)
     : stage === "failed" && !purchase.openTx ? t.unsent : t[stage];
 
-  const takeBack = async () => {
-    setBack({ busy: true });
-    try {
-      setBack({ tx: (await recover(wallet!, provider.contract, channel!)).tx });
-      onMoved?.();
-    } catch (error) {
-      setBack({ error: explain(error, lang) });
-    }
-  };
   const vote = (value: boolean) => {
     setUseful(value);
     saveRun({ channel: channel!, question: purchase.question, model: provider.models.find((one) => BigInt(one.price_per_block) === price)!.id, at: Math.floor(Date.now() / 1_000), firstBlockMs: purchase.firstBlockMs, keyMs: purchase.keyMs, useful: value });
@@ -436,7 +449,7 @@ function Result({ purchase, late, desk, note, wallet, provider, lang, onMoved }:
           {back.tx && <p className="note"><a href={links.tx(back.tx)} target="_blank" rel="noreferrer">{t.see}</a></p>}
           {back.error && <p className="note" role="alert">{back.error}</p>}
           {!channel && note}
-          <Vouchers price={price} size={provider.tokens_per_block} blocks={blocks} out={words.map(({ length }, i) => (length ? out[i]! / length : 0))} channel={onChain} />
+          <Vouchers price={price} empty={perToken(provider)} blocks={blocks} out={words.map(({ length }, i) => (length ? out[i]! / length : 0))} channel={onChain} />
         </Spent>
       )}
       {!desk && channel && deposit > 0n && (stage !== "failed" || purchase.openTx) && (

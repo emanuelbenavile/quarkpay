@@ -12,7 +12,8 @@
       { "name": "CLAIM_QUEUE", "class_name": "ClaimQueue" },
       { "name": "HISTORY", "class_name": "History" },
       { "name": "FREE_QUOTA", "class_name": "FreeQuota" },
-      { "name": "PROJECTS", "class_name": "Projects" }
+      { "name": "PROJECTS", "class_name": "Projects" },
+      { "name": "MARKET", "class_name": "Market" }
     ]
   },
   "migrations": [
@@ -20,12 +21,13 @@
     { "tag": "v2", "new_sqlite_classes": ["Answer"] },
     { "tag": "v3", "new_sqlite_classes": ["History"] },
     { "tag": "v4", "new_sqlite_classes": ["FreeQuota"] },
-    { "tag": "v5", "new_sqlite_classes": ["Projects"] }
+    { "tag": "v5", "new_sqlite_classes": ["Projects"] },
+    { "tag": "v6", "new_sqlite_classes": ["Market"] }
   ],
   "assets": {
     "directory": "../web/dist",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/provider", "/channels", "/quotes", "/answers/*", "/payments/*", "/sessions", "/projects", "/projects/*"]
+    "run_worker_first": ["/provider", "/channels", "/quotes", "/answers/*", "/payments/*", "/sessions", "/projects", "/projects/*", "/services", "/services/*"]
   },
   // The RPC keeps events for about seven days, so they are copied well before that.
   "triggers": { "crons": ["0 */6 * * *"] },
@@ -38,6 +40,10 @@
     "TOKEN": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
     "RPC_URL": "https://soroban-testnet.stellar.org",
     "HORIZON_URL": "https://horizon-testnet.stellar.org",
-    "NETWORK_PASSPHRASE": "Test SDF Network ; September 2015"
+    "NETWORK_PASSPHRASE": "Test SDF Network ; September 2015",
+    // Ids of published services to take out of the catalogue, separated by commas.
+    "HIDDEN_SERVICES": "",
+    // "yes" lets a service be at http://localhost. Only for a computer, in `.dev.vars`.
+    "LOCAL_APIS": "no"
   }
 }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { bytesOf, readCall } from "./call.ts";
 import { Budget, toUnits } from "./budget.ts";
 import { ChatError, finishReason, readAsk } from "./chat.ts";
 import { Prices } from "./prices.ts";
@@ -118,4 +119,28 @@ test("only the id that the console gives can name the account of a project", () 
     assert.notEqual(status, 0);
     assert.match(stderr + stdout, /--project has to be the id/);
   }
+});
+
+const translate = {
+  id: "m2m100", fields: [
+    { name: "text", label: "Text", example: "Hi", max: 10 },
+    { name: "to", label: "To", example: "spanish", max: 20, options: ["spanish", "french"] },
+  ],
+};
+
+test("a call takes the fields of its service and nothing else", () => {
+  assert.deepEqual(readCall({ to: "french", text: "Hello" }, translate), { text: "Hello", to: "french" });
+  for (const [body, reason] of [
+    [[], /JSON object/],
+    [{ text: "Hello" }, /"to" is missing/],
+    [{ text: 1, to: "french" }, /"text" is missing/],
+    [{ text: "Hello", to: "klingon" }, /one of: spanish, french/],
+    [{ text: "Hello, world", to: "french" }, /up to 10/],
+    [{ text: "Hello", to: "french", tone: "calm" }, /does not take "tone"/],
+  ] as const) assert.throws(() => readCall(body, translate), (error: ChatError) => error.status === 400 && reason.test(error.message));
+});
+
+test("the app gets the bytes that the service sent", () => {
+  assert.equal(bytesOf({ type: "text/plain", body: "Hola ñ" }).toString("utf8"), "Hola ñ");
+  assert.deepEqual([...bytesOf({ type: "image/jpeg", body: "/9j/" })], [0xff, 0xd8, 0xff]);
 });

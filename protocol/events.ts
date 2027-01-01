@@ -15,4 +15,6 @@ export interface Synced {
   /** Unix time of the last ledger that was read. */
   as_of: number;
   events: ChannelEvent[];
+  /** What each channel buys, by its id. Only the server knows it: the contract does not. */
+  sold: Record<string, string>;
 }

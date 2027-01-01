@@ -1,6 +1,7 @@
 import { type ReactNode, useSyncExternalStore } from "react";
 import { type File, type Tab, Tabs } from "./code.tsx";
-import { amount, type Model, type Provider } from "./data.ts";
+import type { Model } from "./catalog.ts";
+import { amount, type Provider } from "./data.ts";
 import { Link } from "./router.tsx";
 import type { How, Plan } from "./session.ts";
 import { agent, commandOf, curl, ENDPOINT, javascript, python } from "./snippets.ts";

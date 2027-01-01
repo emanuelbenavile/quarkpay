@@ -24,7 +24,10 @@ const modules: Record<string, string> = {
     const run = async (work) => { try { return await work(); } catch (error) { throw error.code ? new Rejected(error.code) : error; } };
     export const providerAddress = () => ${JSON.stringify(PROVIDER)};
     export const readChannel = async (env, id) => run(() => env.world.get(id));
-    export const sendClaim = async (env, claim) => run(async () => { await env.world.claiming(claim); return env.world.claim(claim); });`,
+    export const payoutWasm = "payout code";
+    export const payoutProblem = async (env, payout, owner) =>
+      env.world.payouts.get(payout) === owner ? undefined : "that is not a payout contract of QuarkPay";
+    export const sendClaim = async (env, claim, until, to) => run(async () => { await env.world.claiming(claim); return env.world.claim(claim, to); });`,
   "./network.ts": `
     export const PASSPHRASE = ${JSON.stringify(PASSPHRASE)};
     export const pause = (ms) => globalThis.world.advance(ms);
@@ -49,6 +52,7 @@ const load = (path: string): Promise<any> => import(new URL(path, import.meta.ur
 const { Answer } = await load("./src/answer.ts");
 const { ClaimQueue } = await load("./src/claim-queue.ts");
 const { FreeQuota } = await load("./src/free-quota.ts");
+const { Market } = await load("./src/market.ts");
 const { Projects } = await load("./src/projects.ts");
 export const { models } = (await load("./src/models.ts")) as { models: { price_per_block: string }[] };
 const { default: worker } = await load("./src/index.ts");
@@ -75,9 +79,17 @@ for (const name of ["encrypt", "decrypt", "importKey", "deriveKey", "digest", "s
 export class World {
   now = 1_800_000_000_000;
   /** Every transaction, in order. */
-  sent: { name: "open" | "claim" | "recover"; blocks?: number; back?: bigint }[] = [];
+  sent: { name: "open" | "claim" | "recover"; blocks?: number; back?: bigint; to?: string }[] = [];
   /** Every call to the model. */
   asked: { messages: { content: string }[]; max_tokens: number }[] = [];
+  /** Every call to a model that is not a chat, and to an address outside of QuarkPay. */
+  called: string[] = [];
+  /** What answers outside of QuarkPay. */
+  outside: (request: globalThis.Request) => Response | Promise<Response> = () => new Response("not found", { status: 404 });
+  /** The owner of each payout contract. */
+  payouts = new Map<string, string>();
+  /** What the server wrote in the history about each channel. */
+  sold: Record<string, string> = {};
   /** Every locked block that left the server, by channel and number. */
   sealed = new Map<string, Set<string>>();
   /** What the server printed. */
@@ -109,9 +121,16 @@ export class World {
       world: this, NETWORK_PASSPHRASE: PASSPHRASE, TOKEN, QUOTE_SECRET: "test", REQUESTS: allowed, VISITORS: allowed,
       ANSWER: this.#namespace("answer", Answer), CLAIM_QUEUE: this.#namespace("queue", ClaimQueue),
       FREE_QUOTA: this.#namespace("quota", FreeQuota), PROJECTS: this.#namespace("projects", Projects),
-      HISTORY: { getByName: () => ({ anchorOf: this.#anchorOf }) }, AI: { run: this.#model },
+      MARKET: this.#namespace("market", Market), HIDDEN_SERVICES: "", LOCAL_APIS: "no",
+      HISTORY: { getByName: () => ({ anchorOf: this.#anchorOf, sold: async (id: string, what: string) => { this.sold[id] = what; } }) },
+      AI: { run: this.#model },
     };
     Object.assign(globalThis, { world: this, fetch: this.fetch });
+  }
+
+  /** Takes a service out of the catalogue, as the owner of QuarkPay can. */
+  hide(id: string): void {
+    this.#env.HIDDEN_SERVICES = id;
   }
 
   /** Lets everything that is ready run. */
@@ -157,6 +176,11 @@ export class World {
   }
 
   fetch = async (path: string | URL | globalThis.Request, init: RequestInit = {}): Promise<Response> => {
+    if (/^https?:/.test(String(path))) {
+      const request = new globalThis.Request(path as string, init);
+      this.called.push(`${request.method} ${request.url}`);
+      return this.outside(request);
+    }
     const body = String(init.body ?? "");
     this.onRequest(String(path), body && JSON.parse(body));
     const headers = { ...(init.headers as Record<string, string>), "content-length": String(Buffer.byteLength(body)) };
@@ -197,7 +221,7 @@ export class World {
     return structuredClone(channel);
   }
 
-  claim({ id, blocks, signature, key }: Claim): string {
+  claim({ id, blocks, signature, key }: Claim, to?: string): string {
     if (this.failingClaims > 0) {
       this.failingClaims--;
       throw new Error("the network did not take the claim");
@@ -209,7 +233,9 @@ export class World {
     if (!verify(voucherMessage(PASSPHRASE, contractId, id, blocks), signature, terms.session_key)) throw rejected(ContractError.WrongKey);
     if (toHex(hashTimes(key, blocks - claimed_blocks)) !== toHex(last_key)) throw rejected(ContractError.WrongKey);
     this.#channels.set(toHex(id), { terms, last_key: key, claimed_blocks: blocks });
-    this.sent.push({ name: "claim", blocks });
+    // The channel only pays its provider, and a payout contract is the only one that can ask for its own.
+    if ((to ?? PROVIDER) !== terms.provider) throw new Error("the claim is not authorized");
+    this.sent.push({ name: "claim", blocks, ...(to && { to }) });
     return `tx${this.sent.length}`;
   }
 
@@ -259,7 +285,13 @@ export class World {
   }
 
   /** Writes as many blocks as the last message says, such as "3 blocks about cats". */
-  #model = async (_: string, { messages, max_tokens }: { messages: { content: string }[]; max_tokens: number }) => {
+  #model = async (name: string, asked: { messages: { content: string }[]; max_tokens: number } & Record<string, string>) => {
+    const made = MADE[name];
+    if (made) {
+      this.called.push(name);
+      return made(asked);
+    }
+    const { messages, max_tokens } = asked;
     this.asked.push({ messages, max_tokens });
     const question = messages.at(-1)!.content;
     const blocks = Math.min(parseInt(question), max_tokens / 100);
@@ -295,6 +327,12 @@ export class World {
     return new Response(body, response);
   }
 }
+
+const MADE: Record<string, (asked: Record<string, string>) => object> = {
+  "@cf/black-forest-labs/flux-1-schnell": ({ prompt }) => ({ image: Buffer.from(`image of ${prompt}`).toString("base64") }),
+  "@cf/meta/m2m100-1.2b": ({ text, target_lang }) => ({ translated_text: `${text} in ${target_lang}` }),
+  "@cf/deepgram/aura-2-en": ({ text }) => new Response(`ID3 voice of ${text}`).body!,
+};
 
 const rejected = (code: number) => Object.assign(new Error(`contract error ${code}`), { code });
 

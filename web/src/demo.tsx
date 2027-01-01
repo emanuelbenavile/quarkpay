@@ -1,12 +1,18 @@
-import { type ReactNode, useEffect, useState } from "react";
-import { testAccounts, type TestAccounts } from "./account.ts";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { Kind } from "../../protocol/request.ts";
+import { readyToPay, testAccounts, type TestAccounts } from "./account.ts";
 import { Ask, clock, useCountdown, usdc } from "./ask.tsx";
 import { Backdrop } from "./backdrop.tsx";
 import { Bar, Languages } from "./bar.tsx";
+import type { OpenChannel } from "./buyer.ts";
+import { CALL } from "./call-copy.ts";
+import { Call } from "./call.tsx";
 import { CHEATS, runCheat, type Cheat, type Event } from "./cheats.ts";
+import { Tabs } from "./code.tsx";
 import { useLang, type Lang } from "./copy.ts";
 import { type Channel, getJson, links, type Provider, short, useSnapshot } from "./data.ts";
 import { explain } from "./errors.ts";
+import type { Wallet } from "./network.ts";
 import { useSection } from "./router.tsx";
 import { TakeBack } from "./takeback.tsx";
 
@@ -14,9 +20,9 @@ type Words = { name: string; how: string; why: string };
 
 const TEXT = {
   en: {
-    title: "Ask something and watch it get paid", intro: "We lend you an account with test money. The payments are real transactions on Stellar testnet.",
+    title: "Pay only if it arrives", intro: "Buy something, or make it fail and see what you pay. We lend you an account with test money, and the payments are real transactions on Stellar testnet.",
     locked: "Your other deposits",
-    lockedIntro: "What was left over from earlier questions. You take it back when the time runs out, even if you closed the page.",
+    lockedIntro: "What was left over from earlier purchases. You take it back when the time runs out, even if you closed the page.",
     deposit: "See the deposit", unlocks: (time: string) => `Yours again in ${time}`, taking: "Taking it back",
     creating: "Creating your test account on Stellar. It takes about 20 seconds.", failed: "The test account could not be created", retry: "Try again",
     account: "Your test account", audited: "The contract has not been audited.",
@@ -37,9 +43,9 @@ const TEXT = {
     see: "See it on Stellar", broke: "The attempt could not finish",
   },
   es: {
-    title: "Haz una pregunta y mira cómo se paga", intro: "Te prestamos una cuenta con dinero de prueba. Los pagos son transacciones reales en Stellar testnet.",
+    title: "Paga solo si te llega", intro: "Compra algo, o haz que falle y mira cuánto pagas. Te prestamos una cuenta con dinero de prueba, y los pagos son transacciones reales en Stellar testnet.",
     locked: "Tus otros depósitos",
-    lockedIntro: "Lo que sobró de preguntas anteriores. Lo recuperas cuando se acaba el tiempo, aunque hayas cerrado la página.",
+    lockedIntro: "Lo que sobró de compras anteriores. Lo recuperas cuando se acaba el tiempo, aunque hayas cerrado la página.",
     deposit: "Ver el depósito", unlocks: (time: string) => `Vuelve a ser tuyo en ${time}`, taking: "Recuperando",
     creating: "Creando tu cuenta de prueba en Stellar. Tarda unos 20 segundos.", failed: "No se pudo crear la cuenta de prueba", retry: "Intentar de nuevo",
     account: "Tu cuenta de prueba", audited: "El contrato no está auditado.",
@@ -60,9 +66,9 @@ const TEXT = {
     see: "Verlo en Stellar", broke: "El intento no pudo terminar",
   },
   pt: {
-    title: "Faça uma pergunta e veja como ela é paga", intro: "Emprestamos uma conta com dinheiro de teste. Os pagamentos são transações reais na testnet da Stellar.",
+    title: "Pague só se chegar", intro: "Compre algo, ou faça falhar e veja quanto paga. Emprestamos uma conta com dinheiro de teste, e os pagamentos são transações reais na testnet da Stellar.",
     locked: "Seus outros depósitos",
-    lockedIntro: "O que sobrou de perguntas anteriores. Você recupera quando o tempo acaba, mesmo que tenha fechado a página.",
+    lockedIntro: "O que sobrou de compras anteriores. Você recupera quando o tempo acaba, mesmo que tenha fechado a página.",
     deposit: "Ver o depósito", unlocks: (time: string) => `Volta a ser seu em ${time}`, taking: "Recuperando",
     creating: "Criando sua conta de teste na Stellar. Leva uns 20 segundos.", failed: "Não foi possível criar a conta de teste", retry: "Tentar de novo",
     account: "Sua conta de teste", audited: "O contrato não foi auditado.",
@@ -112,7 +118,7 @@ export function Demo() {
         <section className="sheet">
           {ready
             ? <>
-                <Ask wallet={ready.accounts.buyer} provider={ready.provider} lang={lang} onOpen={setCurrent} />
+                <Shop wallet={ready.accounts.buyer} provider={ready.provider} lang={lang} onOpen={setCurrent} />
                 <p className="note">
                   {t.account}: <a href={links.account(ready.accounts.buyer.address)} target="_blank" rel="noreferrer"><code>{short(ready.accounts.buyer.address)}</code></a>. {t.audited}
                 </p>
@@ -126,6 +132,28 @@ export function Demo() {
       </main>
       <Languages lang={lang} setLang={setLang} place="foot" />
     </div>
+  );
+}
+
+/** The web page goes first, because it is the one that can be made to fail. */
+const ORDER: Kind[] = ["data", "image", "translation", "voice", "text"];
+
+/** One of each thing that QuarkPay sells. What others sell is in the console. */
+function Shop({ wallet, provider, lang, onOpen }: { wallet: Wallet; provider: Provider; lang: Lang; onOpen: (channel: string | undefined) => void }) {
+  const t = CALL[lang];
+  const ours = provider.services.filter(({ by }) => !by);
+  const kinds = ORDER.filter((kind) => kind === "text" || ours.some((one) => one.kind === kind));
+  const [kind, setKind] = useState(kinds[0]!);
+  // They live here, so that going from one tab to another does not forget a deposit.
+  const channels = useRef<OpenChannel[]>([]);
+  const payer = { wallet, provider, lang, onOpen, channels: channels.current };
+  return (
+    <>
+      <div className="kinds">
+        <Tabs label={t.buy} value={kind} onChange={(next) => { setKind(next); onOpen(undefined); }} tabs={kinds.map((value) => ({ value, title: t.kinds[value] }))} />
+      </div>
+      {kind === "text" ? <Ask {...payer} /> : <Call key={kind} {...payer} prepare={readyToPay} services={ours.filter((one) => one.kind === kind)} />}
+    </>
   );
 }
 

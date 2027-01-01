@@ -13,6 +13,7 @@ const EXAMPLE = `${links.code}/blob/main/scripts/first-answer.ts`;
 
 const SECTIONS = [
   ["start", "Quick start"],
+  ["services", "Images, voice and more"],
   ["endpoints", "API reference"],
   ["flow", "Build your own client"],
   ["errors", "Errors"],
@@ -69,20 +70,24 @@ const COMPARISON = [
   ["Use it when", "You already trust the provider.", "You do not know the provider."],
   ["To collect, the provider needs", "Your signature.", "Your signature and the key that opens what you paid for."],
   ["If you sign and nothing comes", "The provider can still collect that voucher.", "It can only collect by publishing the key, and you open the block with it."],
-  ["What it sells", "Any API.", "AI text, in blocks."],
+  ["What it sells", "Any API.", "Any API with one answer per call, and AI text in blocks."],
   ["Adding money to an open channel", "Yes.", "No, you open another."],
   ["Getting the rest back", "When the provider closes, or after a waiting period if it does not.", "After the deadline."],
   ["Integration", "A shared protocol with its own SDK.", "A local endpoint in the OpenAI format, or our HTTP API."],
 ] as const;
 
 const LIMITS = [
-  ["What your app can send", "Text, with or without streaming. Not tools, images, audio or JSON mode."],
+  ["What a chat can send", "Text, with or without streaming. Not tools, images, audio or JSON mode."],
   ["If a block does not open", "Your app gets an error and nothing more is signed. What you did not use comes back when the deposit expires."],
   ["Quality", "The contract proves that the key is right, not that the text is. If a block is wrong, stop signing: you lose that block, not the deposit."],
+  ["The result of a call", "An image or a translation is one block, so a bad one is paid in full. A call that fails is never paid."],
   ["The size of a block", "Up to 100 tokens. The last one is usually shorter and costs the same."],
   ["Privacy", "The provider reads your question, as with any AI API. A key published on Stellar opens its block and the ones before it for anyone who has the locked text."],
   ["Testnet", "Everything here runs with test money, and the contract has not been audited."],
 ] as const;
+
+const curl = (service: string, input: Record<string, string>, file?: string) =>
+  `curl http://localhost:4020/call/${service} \\\n  -H "content-type: application/json" \\\n  -d '${JSON.stringify(input)}'${file ? ` -o ${file}` : ""}`;
 
 export function Docs() {
   const choices = useChoices();
@@ -99,7 +104,7 @@ export function Docs() {
       <Bar lang="en" />
       <main>
         <header className="intro" data-calm>
-          <h1>{choices.id ? `Docs for ${choices.name}` : "Pay for AI one block at a time"}</h1>
+          <h1>{choices.id ? `Docs for ${choices.name}` : "Pay only for what arrives"}</h1>
           <p>{setup ? `${setup.model.name}, up to ${setup.cap} USDC per run. No API key.` : "No account and no API key."}</p>
         </header>
         <div className="sheet guide">
@@ -110,6 +115,19 @@ export function Docs() {
           <div>
             <Section id="start">
               {setup ? stepsOf(setup).map(({ title, file }) => <div key={file.name}><h3>{title}</h3><Code files={[file]} /></div>) : waiting}
+            </Section>
+            <Section id="services">
+              <p>The program of the quick start also calls the services that are not a chat. The answer comes as the service sent it, and <code>x-quarkpay-paid</code> says what it cost. If the call fails, you get an error and pay 0 USDC.</p>
+              <Code files={[
+                { name: "Image", text: curl("flux-1-schnell", { prompt: "A quiet harbor at dawn" }, "harbor.jpg") },
+                { name: "Voice", text: curl("aura-2", { text: "You only pay for what arrives.", language: "english" }, "voice.mp3") },
+                { name: "Translation", text: curl("m2m100", { text: "You only pay for what arrives.", from: "english", to: "spanish" }) },
+                { name: "Web page", text: curl("read-page", { url: "https://example.com" }) },
+                { name: "One that fails", text: curl("read-page", { url: "https://example.com/broken" }) },
+              ]} />
+              {provider && <Table plain head={["Service", "What it does", "Sold by", "USDC per call"]} rows={provider.services.map(({ id, about, by, price_per_block }) => [id, about, by ?? "QuarkPay", String(Number(price_per_block) / 1e7)])} />}
+              <h3>Sell your own API</h3>
+              <p>Publish it in the <a href="/console/services">console</a>: describe it, prove that the domain is yours and set a price. A contract made for you sends you 98% of each sale and 2% to QuarkPay. Your API has to answer with text or JSON.</p>
             </Section>
             <Section id="endpoints">{setup ? <Reference provider={provider} setup={setup} /> : waiting}</Section>
             <Section id="flow">

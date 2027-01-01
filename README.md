@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://quarkpay.emanuel-benavides.workers.dev"><img src=".github/assets/banner.svg" width="100%" alt="QuarkPay. Pay AI on delivery. Each block of the answer opens only when it is paid. Stellar settles it."></a>
+  <a href="https://quarkpay.emanuel-benavides.workers.dev"><img src=".github/assets/banner.svg" width="100%" alt="QuarkPay. Pay only for what arrives. Text, images, voice and any API. Each one opens only when it is paid. Stellar settles it."></a>
 </p>
 
 <p align="center">
@@ -20,21 +20,23 @@
 
 # QuarkPay
 
-**Pay AI on delivery. Each block of the answer opens only when it is paid, and Stellar settles it.**
+**Pay only for what arrives. AI and API calls that open only when they are paid, settled by Stellar.**
 
-**What it is.** A way to buy AI answers block by block, in USDC. The answer arrives locked, in blocks of up to 100 tokens. The buyer signs a voucher for a block and gets the key that opens it.
+**What it is.** A way to buy AI and API calls in USDC, and pay for each one only when it is delivered. What you buy arrives locked. You sign a voucher and get the key that opens it. A text answer is sold in blocks of up to 100 tokens; an image, a voice, a translation or any other call is one block.
 
-**The problem.** Paying an AI per use means someone goes first. Pay up front and the answer may never come; answer first and the payment may never come. A meter counts tokens, but it does not fix that.
+**What you can buy and sell.** Two text models, images, voice, translation and the text of a web page. Anyone with an API on their own domain can [publish it](#sell-your-api) and get paid in their own account.
+
+**The problem.** "I paid and nothing came." Paying per use means someone goes first. Pay up front and the answer may never come; answer first and the payment may never come. A meter counts tokens, but it does not fix that.
 
 **Why it needs Stellar.** If the provider keeps the key, a Soroban contract settles it: the only way to collect is to publish that key on chain, in the same transaction as the payment. Without the contract, someone has to be trusted to hold the money or the key.
 
-**Who it is for.** Two developers who do not know each other. One sells AI from their own model, agent or GPUs. The other builds an app or an agent that buys it.
+**Who it is for.** Two developers who do not know each other. One sells AI or data from their own model, agent, GPUs or API. The other builds an app or an agent that buys it.
 
 **Early traction.** Three providers on Stellar see a use for it or are open to exploring it: [StellarMind, Kiba and MPP Router](#providers-who-could-sell-with-it). The first tester from outside the team paid for an answer on testnet. Another developer reviewed the code, and the two bugs they found are fixed. [Who needs it, and how we know](#who-needs-it).
 
 **What comes next.** Today QuarkPay makes sure that what you pay for arrives. The [second layer](#roadmap) will check that the answer is also right. We also want it to be useful [outside Stellar](#useful-outside-stellar): from any AI agent with MCP, from apps that already use x402, and for people whose USDC is on another network.
 
-**Try it.** The [demo](https://quarkpay.emanuel-benavides.workers.dev/demo) creates a test account for you. Ask something, watch each block get paid, then try to cheat. From a terminal, with Node.js 22.19+:
+**Try it.** The [demo](https://quarkpay.emanuel-benavides.workers.dev/demo) creates a test account for you. Buy something, press "Make it fail" to see that a failed call costs 0 USDC, then try to cheat. From a terminal, with Node.js 22.19+:
 
 ```sh
 npm install
@@ -56,6 +58,7 @@ node scripts/first-answer.ts "What is a payment channel?"
   <a href="#how-it-works">How it works</a> ·
   <a href="#who-needs-it">Who needs it</a> ·
   <a href="#use-it-from-your-app">Use it from your app</a> ·
+  <a href="#sell-your-api">Sell your API</a> ·
   <a href="#proof-on-testnet">Proof on testnet</a> ·
   <a href="#what-it-costs">Costs</a> ·
   <a href="#what-works-today">What works today</a> ·
@@ -72,6 +75,8 @@ node scripts/first-answer.ts "What is a payment channel?"
 3. **Pay to open.** A signed voucher for a block brings the key that opens it. No transaction is needed for each block.
 4. **Settle once.** One transaction pays every open block. After the deadline, the buyer recovers the rest.
 
+An image or any other call works the same way with a single block. If the call fails, there is no block to lock and nothing to sign, and the deposit is still there for the next one.
+
 | | Who goes first | If the answer never comes | On-chain transactions |
 |---|---|---|---|
 | Pay up front | The buyer | The buyer already paid | One per payment |
@@ -84,12 +89,12 @@ node scripts/first-answer.ts "What is a payment channel?"
 
 | | The buyer | The provider |
 |---|---|---|
-| **Who** | A developer whose app or agent buys AI from someone they do not know | An independent developer who sells AI from their own model, agent or GPUs |
+| **Who** | A developer whose app or agent buys AI from someone they do not know | An independent developer who sells AI or data from their own model, agent, GPUs or API |
 | **Today** | Pays first and may get nothing. Asking again can mean paying twice | Asks for accounts, cards or prepaid credits, or answers first and may not be paid |
 | **With QuarkPay** | Sets a cap, and risks one block at most | Collects every block it opened, in one transaction |
-| **Who pays** | The buyer, straight to the provider, in USDC | Sets the price. The contract takes no fee |
+| **Who pays** | The buyer, in USDC | Sets the price, and gets 98% of each sale in their own account. QuarkPay keeps 2% |
 
-QuarkPay started in December 2026 and runs on testnet. No outside provider sells with it yet. This is what we know so far, and how to check it.
+QuarkPay started in December 2026 and runs on testnet. Any provider can publish an API now, and no outside one has yet. This is what we know so far, and how to check it.
 
 ### Providers who could sell with it
 
@@ -181,13 +186,32 @@ for await (const part of stream) process.stdout.write(part.choices[0]?.delta.con
 
 The program opens the channel, checks each key, signs a voucher per block and gives your app plain text. The terminal shows each payment and a link to check it. The first time, it creates a testnet account with test money and keeps its key in `.quarkpay/`, which git ignores.
 
+### Images, voice, translation and other APIs
+
+The same program calls the other services by name. The answer comes as the service sent it:
+
+```sh
+curl http://localhost:4020/call/flux-1-schnell \
+  -H "content-type: application/json" \
+  -d '{"prompt": "A quiet harbor at dawn"}' -o harbor.jpg
+```
+
+| Service | What it does | Fields | Price per call |
+|---|---|---|---|
+| `flux-1-schnell` | Draws an image | `prompt` | 0.02 USDC |
+| `aura-2` | Reads a text aloud | `text`, `language` | 0.015 USDC |
+| `read-page` | Brings the text of a web page | `url` | 0.008 USDC |
+| `m2m100` | Translates a text | `text`, `from`, `to` | 0.004 USDC |
+
+`GET /services` lists them, with the ones that other people sell. The `x-quarkpay-paid` header says what a call cost. To see one fail, ask `read-page` for `https://example.com/broken`: you get an error, and pay 0 USDC.
+
 <details>
 <summary><b>Options and limits of the local endpoint</b></summary>
 
 | Option | What it does |
 |---|---|
 | `--cap 0.5` | The most USDC this run can spend. Default: 1. When it is reached, requests get a 429 and nothing is signed |
-| `--max-price 0.01` | The most USDC to pay per block. A model that costs more gets a 402 and nothing is signed. Without it, the program prints the old and the new price when one goes up, and keeps paying within `--cap` |
+| `--max-price 0.01` | The most USDC to pay per block or call. What costs more gets a 402 and nothing is signed. Without it, the program prints the old and the new price when one goes up, and keeps paying within `--cap` |
 | `--model <id>` | Answers every request with this model, for apps where you cannot change the name |
 | `--port 4020` | Port on your machine |
 | `--server <url>` | Another provider |
@@ -195,16 +219,33 @@ The program opens the channel, checks each key, signs a voucher per block and gi
 
 - **If a block does not open,** your app gets an error and nothing more is signed. At most one block is at risk.
 - **A repeated request is paid once.** If the connection is cut, payments stop and the answer waits 10 seconds for your app. OpenAI's clients try again on their own, and they get what was already paid and then the rest. In other clients, or if you stream, send the same `Idempotency-Key` header. An answer can be asked for again until 2 minutes after it ends. This is kept in memory: if the program restarts, a repeated request is a new one.
-- **One deposit pays for several requests.** It covers up to 40 blocks during 15 minutes, and never more than what is left of the cap. A request opens another channel if the model or the price changed, if the blocks or the time run out, or if the first one is still answering.
+- **One deposit pays for several requests.** It covers up to 40 blocks of text, or 5 calls to a service, during 15 minutes, and never more than what is left of the cap. A request opens another channel if the model or the price changed, if the blocks or the time run out, or if the first one is still answering.
 - **The deposit is locked only for the time asked.** If the quote has another deadline, nothing is deposited.
 - **A silent provider does not hold your app.** It has 30 seconds to start an answer, about 40 to give a key and 60 between blocks. After that your app gets an error.
 - **What you do not use comes back on its own** when the deposit expires. If the program was closed, it does it the next time it starts.
 - **`max_tokens` becomes blocks** of up to 100 tokens, at most 20 per answer.
-- **Not supported:** tools, images, audio, `n` above 1, `stop`, `logprobs` and JSON mode. Those requests get a 400 before any payment.
+- **Not supported in chat:** tools, images, audio, `n` above 1, `stop`, `logprobs` and JSON mode. Those requests get a 400 before any payment.
 - **Only programs on your machine can use it.** Web pages are refused.
 - **Run one at a time.** Two of them would send transactions from the same account and get in each other's way.
 
 </details>
+
+## Sell your API
+
+Publish it in the [console](https://quarkpay.emanuel-benavides.workers.dev/console/services), with your own wallet:
+
+1. **Describe it:** its HTTPS address, what the buyer has to send, and the price per call, from 0.0001 to 1 USDC.
+2. **Prove that the domain is yours:** put your Stellar address in `/.well-known/quarkpay.json`, as `{"account":"G..."}`.
+3. **Test it:** QuarkPay calls your API once, with your example.
+4. **Publish it:** you sign the contract that splits your sales.
+
+- **You are paid in your own account.** A contract made for you sends you 98% of each sale and 2% to QuarkPay. Nobody can change that split after it is created, QuarkPay included.
+- **You are paid only for good answers.** An error, a timeout of 30 seconds, an answer over 256 KB or one without the field you promised costs the buyer nothing.
+- **Your API can tell who calls.** Each request from QuarkPay carries a token of yours in `x-quarkpay-token`.
+- **It has to answer with text or JSON.** Publishing an API that sends images or audio is not supported yet.
+- **The buyer sees that somebody else sells it,** with the domain that was checked.
+
+On testnet, a seller with a new account published a service at 0.1 USDC. One call was bought, and [their contract](https://stellar.expert/explorer/testnet/contract/CA6RHJXRH6KJIP6FRXYWX5HFIQIYMQMLVAMVFPKXHVSDYXFZ2Q2AS6WR) paid them 0.098. Repeat it with `npm run testnet:services`, against [your own server](#run-it).
 
 ## Proof on testnet
 
@@ -212,6 +253,7 @@ The program opens the channel, checks each key, signs a voucher per block and gi
 |---|---|
 | Contract on testnet | [`CCDLDOG35XVFCRT7VRJ5FXYG54U7MZSZ42Z3YTGZS3KUAP67RMEZL3NC`](https://stellar.expert/explorer/testnet/contract/CCDLDOG35XVFCRT7VRJ5FXYG54U7MZSZ42Z3YTGZS3KUAP67RMEZL3NC) |
 | SHA-256 of its code | `e8cf6e00de70192651341d57546c364c16e3140a31e0e818c3ce09ef7aac3b83` |
+| SHA-256 of the contract that splits a seller's sales | `76c3405104edd450ce5279c303b6cf2db8721615583e736d36517acc9285b300` |
 
 One command has two buyers open a channel each at the same moment, then pays, cheats and recovers on the real testnet. It compares USDC balances after every step and stops if one is off. These are the transactions of one run:
 
@@ -288,7 +330,7 @@ An [MPP session](https://github.com/stellar-experimental/one-way-channel) also t
 | **Use it when** | **You already trust the provider** | **You do not know the provider** |
 | To collect, the provider needs | Your signature | Your signature and the key that opens what you paid for |
 | If you sign and nothing comes | The provider can still collect that voucher | It can only collect by publishing the key, and you open the block with it |
-| What it sells | Any API | AI text, in blocks |
+| What it sells | Any API | Any API with one answer per call, and AI text in blocks |
 | Adding money to an open channel | Yes | No, you open another |
 | Getting the rest back | When the provider closes, or after a waiting period if it does not | After the deadline |
 | Integration | A shared protocol with its own SDK | A local endpoint in the OpenAI format, or our HTTP API |
@@ -303,6 +345,8 @@ MPP does more and is simpler for the provider, which does not have to lock anyth
 | Testnet deployment | Done, and the code on chain has the same hash as the local build |
 | Payments and cheats on testnet | Done, every balance checked. [Transactions above](#proof-on-testnet) |
 | One channel for several questions, in the server, the demo and the local endpoint | Done. [Five questions measured on testnet](#one-deposit-five-questions) |
+| Images, voice, translation and web pages, paid per call | Done. Bought on testnet, and a failed call costs 0 USDC |
+| [Publishing an API](#sell-your-api) and getting paid in your own account | Done, tested on testnet with a seller of our own. No outside provider has published yet |
 | Provider server: sells a real model's answer in locked blocks | Done, tested on testnet. [How to check it](#architecture) |
 | [Demo](https://quarkpay.emanuel-benavides.workers.dev/demo): ask, pay, read, recover, and try to cheat | Done. It creates a test account for you and every payment is a real testnet transaction |
 | [Console](https://quarkpay.emanuel-benavides.workers.dev/console): ask, pay, read and recover with your own wallet, and see your usage, models and channels | Done. Opens with Varial (formerly Freighter), xBull, LOBSTR, Albedo and five more. Paid on testnet with simulated Varial and Rabet extensions, not yet with the real ones. Google, or a wallet from another network such as MetaMask or Phantom, gives you a Stellar wallet through Privy. MetaMask and Phantom were tested with simulated extensions, Google not yet with a real account |
@@ -428,10 +472,11 @@ It buys two real answers, one from each model. In one the buyer pays one block a
 
 | Request | Body | Answer |
 |---|---|---|
-| `GET /provider` | | The contract, the provider's address, and the models with their prices |
+| `GET /provider` | | The contract, the provider's address, and the models and services with their prices |
 | `GET /channels` | | What the network recorded in the last days: channels opened, claims and recoveries, each with its transaction |
 | `POST /quotes` | `model`, `max_blocks`, optional `seconds` | A `quote` and its `anchor`. Open the channel with exactly those terms |
 | `POST /answers/:anchor` | `quote`, `channel`, `number`, `first_block`, `max_blocks`, `messages`, `signature`, optional `temperature` | One JSON object per line, each block when the one before it is paid: `{"block":9,"sealed":"..."}`, and at the end `{"end":{"blocks":2}}`. The same question again returns the same blocks. A new one gets a 409 with `unpaid` if the last block is not paid |
+| `GET` and `POST /services`, `PUT` and `DELETE /services/:id` | The service, with a session of the console | The services you sell. `POST /services/:id/test` tries one, and `POST /services/:id/publish` puts it on sale |
 | `POST /answers/:anchor/vouchers` | `blocks`, `signature`, optional `last` | The `key` of that block, which also gives the earlier ones. With `last`, the answer stops there. A 409 means that the voucher was not kept: there is no time left to collect it, so that block is not read or paid |
 
 - **The server reads the channel from the contract before running the model:** token, price, anchor, number of blocks, provider and deadline.
@@ -450,7 +495,9 @@ It buys two real answers, one from each model. In one the buyer pays one block a
 |---|---|
 | `PROVIDER_SECRET` | The provider's secret key. `server:account` writes it to `server/.dev.vars`, which git ignores |
 | `QUOTE_SECRET` | Secret behind the quotes. `server:account` writes it too. Whoever has it can open any answer |
-| `WORKER_URL` | Optional. Server that `testnet:worker` and `testnet:reuse` check. Default: `http://localhost:8787`. `testnet:cut` uses the live one by default |
+| `HIDDEN_SERVICES` | Optional. Ids of published services to take off sale, separated by commas |
+| `LOCAL_APIS` | Optional, only for your machine. With `yes`, a service can be on `http://localhost` |
+| `WORKER_URL` | Optional. Server that `testnet:worker`, `testnet:services` and `testnet:reuse` check. Default: `http://localhost:8787`. `testnet:cut` uses the live one by default |
 
 </details>
 
@@ -526,6 +573,7 @@ npm run server:account    # once: creates the provider's testnet account
 npm run build             # the website
 npm run server            # leave it running, then open http://localhost:8787
 npm run testnet:worker    # optional, in another terminal: the check above, on your server
+npm run testnet:services  # optional: buys each service, then publishes and sells an API
 npm run testnet:reuse     # optional: five questions on one channel, against five channels
 npm run testnet:cut       # optional: an app that loses the connection and asks again
 ```
@@ -543,6 +591,8 @@ The secrets are uploaded to Cloudflare and never enter the repository. Later dep
 ## What it does not guarantee
 
 - **Quality.** The contract proves that the key is right, not that the text is. A provider can encrypt garbage or a wrong answer. The buyer finds out when the block opens and stops there, so with one voucher per block the loss is one block. Checking the answer is the [second layer](#roadmap).
+- **The result of a call.** An image or a translation is one block, so a bad one is paid in full. What you never pay for is a call that fails.
+- **Outside services go through QuarkPay.** Its server calls the seller's API, locks the answer and collects for them. The seller trusts it to do that, and the buyer trusts it to pass on what the seller sent.
 - **The provider's compute.** The model writes the whole answer, and a buyer can stop signing at any block. The buyer cannot read the rest, but the provider already spent the compute.
 - **The size of a block.** A block has up to 100 tokens and costs the same if it is shorter, as the last one usually is. The buyer cannot check the count before paying.
 - **A provider that never collects.** Keys are given before the claim. If the server or Stellar is down until the deadline, or claims take much longer than the time reserved for them, the buyer keeps the answer and recovers the money.
@@ -553,7 +603,7 @@ The secrets are uploaded to Cloudflare and never enter the repository. Later dep
 
 ## Prior work
 
-The idea of trading a key for a payment is not new. This project is a combination of known pieces, applied to AI answers sold by blocks of tokens on Stellar:
+The idea of trading a key for a payment is not new. This project is a combination of known pieces, applied to AI answers and API calls sold on Stellar:
 
 - [PayWord and MicroMint](https://people.csail.mit.edu/rivest/pubs/RS96a.pdf): the hash chain
 - [FairSwap and FairStream](https://arxiv.org/pdf/2102.04685), [FairRelay](https://arxiv.org/html/2405.02973v1), [Fair Data Exchange](https://arxiv.org/pdf/2506.14944): fair exchange of data for payment

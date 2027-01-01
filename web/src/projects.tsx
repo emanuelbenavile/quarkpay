@@ -1,7 +1,8 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Code, type Tab, Tabs } from "./code.tsx";
 import { Copy } from "./copy-button.tsx";
-import { amount, blocksOf, type Channel, getJson, links, type Model, type Provider, type Snapshot, short, type State, sum, when } from "./data.ts";
+import { type Model, productOf } from "./catalog.ts";
+import { amount, blocksOf, type Channel, getJson, links, type Provider, type Snapshot, short, type State, sum, when } from "./data.ts";
 import type { PaymentRecord } from "./check.ts";
 import { explain } from "./errors.ts";
 import type { Wallet } from "./network.ts";
@@ -89,7 +90,7 @@ function useProjects(wallet: Wallet | undefined, id: string | undefined) {
   return { token, projects, setProjects, version, error, busy, again, act };
 }
 
-const nameOf = (provider: Provider, id: string) => provider.models.find((model) => model.id === id)?.name ?? id;
+const nameOf = (provider: Provider, id: string) => productOf(provider, id)?.name ?? id;
 
 const ORDER = ["name", "way", "model", "cap"] as const;
 type Step = (typeof ORDER)[number];

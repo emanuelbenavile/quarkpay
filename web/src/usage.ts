@@ -5,6 +5,7 @@ export const PERIODS = { "24h": "24 hours", "7d": "7 days", "30d": "30 days" } a
 export type Period = keyof typeof PERIODS;
 
 const COLORS = ["#8A2BAB", "#0E8F83"];
+const CALLS = { name: "Calls to services", color: "#D08A2E" };
 const OTHER = { name: "Other providers", color: "#A39CA9" };
 
 export interface View {
@@ -60,7 +61,8 @@ export function totalsOf(view: View) {
 
 export function chartOf(view: View): { series: Series[]; bars: Bar[] } {
   const { models } = view.provider;
-  const series: Series[] = [...models.map(({ name }, i) => ({ name, color: COLORS[i] ?? OTHER.color })), OTHER];
+  // One color for all the services: there can be many, and their own table tells them apart.
+  const series: Series[] = [...models.map(({ name }, i) => ({ name, color: COLORS[i] ?? OTHER.color })), CALLS, OTHER];
   const hourly = view.period === "24h";
   const starts = Array.from({ length: { "24h": 24, "7d": 7, "30d": 30 }[view.period] }, (_, i) => {
     const date = new Date(view.from * 1_000);
@@ -77,9 +79,10 @@ export function chartOf(view: View): { series: Series[]; bars: Bar[] } {
     const bar = bars[starts.findLastIndex((date) => date.getTime() / 1_000 <= at)];
     if (!bar) continue;
     const model = modelOf(channel, view.provider);
-    bar.values[model ? models.indexOf(model) : models.length]! += blocks;
+    const index = model ? models.findIndex(({ id }) => id === model.id) : series.length - 1;
+    bar.values[index < 0 ? models.length : index]! += blocks;
   }
-  // The last series is only there for channels of other providers.
-  if (bars.some(({ values }) => values.at(-1))) return { series, bars };
-  return { series: series.slice(0, -1), bars: bars.map((bar) => ({ ...bar, values: bar.values.slice(0, -1) })) };
+  // The last two are only there when something of them was sold.
+  const shown = series.map((_, i) => i < models.length || bars.some(({ values }) => values[i]));
+  return { series: series.filter((_, i) => shown[i]), bars: bars.map((bar) => ({ ...bar, values: bar.values.filter((_, i) => shown[i]) })) };
 }

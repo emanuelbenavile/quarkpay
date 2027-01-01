@@ -1,10 +1,11 @@
 import { anchorOf } from "../../protocol/keychain.ts";
-import { MAX_CHANNEL_BLOCKS, models } from "./models.ts";
+import { MAX_CHANNEL_BLOCKS } from "./models.ts";
 
 /** Everything a price depends on. Changing any field leads to another anchor. */
 export interface Quote {
   /** 16 random bytes in hex, so no two quotes share a chain. */
   id: string;
+  /** The id of a model or of a service. */
   model: string;
   price_per_block: string;
   /** Of the whole channel. */
@@ -16,14 +17,16 @@ export interface Quote {
 const MIN_SECONDS = 120;
 const MAX_SECONDS = 3_600;
 
-export function newQuote(model: unknown, maxBlocks: unknown, seconds: unknown = 900): Quote | undefined {
-  const price = models.find(({ id }) => id === model)?.price_per_block;
-  if (price === undefined || !isBetween(maxBlocks, 1, MAX_CHANNEL_BLOCKS)) return undefined;
+/** Of a model or of a service: both have an id and the price of a block. */
+export function newQuote(
+  { id, price_per_block }: { id: string; price_per_block: bigint }, maxBlocks: unknown, seconds: unknown = 900,
+): Quote | undefined {
+  if (!isBetween(maxBlocks, 1, MAX_CHANNEL_BLOCKS)) return undefined;
   if (!isBetween(seconds, MIN_SECONDS, MAX_SECONDS)) return undefined;
   return {
     id: crypto.randomUUID().replaceAll("-", ""),
-    model: String(model),
-    price_per_block: price.toString(),
+    model: id,
+    price_per_block: price_per_block.toString(),
     max_blocks: maxBlocks,
     deadline: Math.floor(Date.now() / 1_000) + seconds,
   };

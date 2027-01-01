@@ -34,13 +34,17 @@ jobs:
         run: ./scripts/check.sh
       - name: Compare with the deployed code
         run: |
-          built=$(sha256sum target/wasm32v1-none/release/channel.wasm | cut -d' ' -f1)
-          deployed=$(jq -r .wasm_sha256 deployments/testnet.json)
-          if [ "$built" = "$deployed" ]; then
-            echo "Same code as the deployed contract: $built"
-          else
-            echo "::notice::This Linux build is $built and the deployed one, built on macOS (arm64), is $deployed. The compiler can write a different file on each system."
-          fi
+          compare() {
+            built=$(sha256sum "target/wasm32v1-none/release/$1.wasm" | cut -d' ' -f1)
+            deployed=$(jq -r ".$2" deployments/testnet.json)
+            if [ "$built" = "$deployed" ]; then
+              echo "$1: same code as the deployed one: $built"
+            else
+              echo "::notice::$1: this Linux build is $built and the deployed one, built on macOS (arm64), is $deployed. The compiler can write a different file on each system."
+            fi
+          }
+          compare channel wasm_sha256
+          compare payout payout_wasm_sha256
       - name: Break the contract on purpose
         run: ./scripts/break-it.py
 

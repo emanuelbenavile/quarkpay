@@ -4,7 +4,9 @@ import { calls, channelId, ContractError, type Channel, type Terms } from "../..
 import { fromHex, toHex } from "../../protocol/hex.ts";
 import { hashTimes } from "../../protocol/keychain.ts";
 import { contentHash, signQuestion } from "../../protocol/question.ts";
+import { type Input, requestHash } from "../../protocol/request.ts";
 import { signVoucher } from "../../protocol/voucher.ts";
+import { productOf, serviceOf } from "./catalog.ts";
 import type { Provider } from "./data.ts";
 import { Rejected } from "./errors.ts";
 import { call, PASSPHRASE, pause, read, type Sent, type Wallet } from "./network.ts";
@@ -61,8 +63,9 @@ export interface Request {
   provider: Provider;
   /** Where the provider answers. This same website when it is not given. */
   server?: string;
+  /** The id of a model or of a service. */
   model: string;
-  /** Most blocks of the answer. */
+  /** Most blocks of the answer. A service delivers one. */
   maxBlocks: number;
   /** Blocks to deposit for if a channel has to be opened. Just this answer when it is not given. */
   channelBlocks?: number;
@@ -70,8 +73,11 @@ export interface Request {
   budget?: number;
   /** How long a new channel lasts. What is left in it comes back after that. */
   seconds: number;
-  messages: { role: "system" | "user" | "assistant"; content: string }[];
+  /** For a model. */
+  messages?: { role: "system" | "user" | "assistant"; content: string }[];
   temperature?: number;
+  /** For a service, instead of messages. */
+  input?: Input;
   /** Runs before a channel is opened, with the deposit it needs. */
   prepare?: (deposit: bigint) => Promise<void>;
   /**
@@ -126,7 +132,7 @@ const SILENCE_MS = 60_000;
 const SILENT = "The AI did not answer in time";
 
 /** The provider said no. Asking for the same again would not change it. */
-class Refused extends Error {
+export class Refused extends Error {
   readonly status: number;
   readonly unpaid: OpenChannel["unpaid"];
   constructor(message: string, status: number, unpaid?: OpenChannel["unpaid"]) {
@@ -214,7 +220,7 @@ export function findChannel(
   channels: OpenChannel[], { wallet, provider, server = "", model, maxBlocks }: Pick<Request, "wallet" | "provider" | "server" | "model" | "maxBlocks">,
 ): OpenChannel | undefined {
   const now = Date.now() / 1_000;
-  const price = provider.models.find(({ id }) => id === model)?.price_per_block;
+  const price = productOf(provider, model)?.price_per_block;
   return channels.find(({ busy, buyer, contract, quote, opened, unpaid, ...one }) =>
     !busy && buyer === wallet.address && contract === provider.contract && one.server === server && one.model === model
     && quote.price_per_block === price && quote.deadline - now >= MIN_SECONDS
@@ -247,7 +253,7 @@ async function openChannel(request: Request, price: string, stop: AbortSignal, c
   const session = Keypair.random();
   const terms: Terms = {
     buyer: wallet.address,
-    provider: provider.provider,
+    provider: serviceOf(provider, model)?.pay_to ?? provider.provider,
     token: provider.token,
     session_key: session.rawPublicKey(),
     anchor,
@@ -282,8 +288,11 @@ export async function buy(
   request: Request, stop: AbortSignal, onChange: (purchase: Purchase) => void, channels: OpenChannel[] = [],
 ): Promise<void> {
   // The temperature is always sent, because the signature covers it.
-  const { wallet, provider, server = "", model, messages, temperature = 0.6, budget = Infinity } = request;
-  const price = provider.models.find(({ id }) => id === model)?.price_per_block;
+  const { wallet, provider, server = "", model, messages = [], temperature = 0.6, input, budget = Infinity } = request;
+  const price = productOf(provider, model)?.price_per_block;
+  // What is asked for, and what the signature covers.
+  const asked = input ? { input } : { messages, temperature };
+  const content = input ? requestHash(model, input) : contentHash(model, messages, temperature);
   let purchase: Purchase = {
     stage: "quoting", price: BigInt(price ?? 0), maxBlocks: request.maxBlocks, blocks: [], opened: 0, signed: 0, keyMs: [],
   };
@@ -348,12 +357,12 @@ export async function buy(
     for (let again = false; ; again = true) {
       const blocks = Math.min(request.maxBlocks, budget - purchase.signed, channel.quote.max_blocks - channel.opened);
       if (blocks < 1) throw new Refused("the channel does not have that many blocks left", 409);
-      const question = { number: ++channel.questions, first: channel.opened + 1, blocks, content: contentHash(model, messages, temperature) };
+      const question = { number: ++channel.questions, first: channel.opened + 1, blocks, content };
       change({ maxBlocks: blocks, question: question.number });
       try {
         return await post(`${server}/answers/${toHex(channel.anchor)}`, {
           quote: channel.quote, channel: toHex(channel.id), number: question.number, first_block: question.first, max_blocks: blocks,
-          messages, temperature, signature: toHex(signQuestion(channel.session, PASSPHRASE, provider.contract, channel.id, question)),
+          ...asked, signature: toHex(signQuestion(channel.session, PASSPHRASE, provider.contract, channel.id, question)),
         }, REPLY_MS, (response) => response);
       } catch (error) {
         // Its last block got lost on the way. Any other number would charge for blocks that never came.
@@ -373,7 +382,7 @@ export async function buy(
     channel = findChannel(channels, request);
     if (channel) channel.busy = true;
     let answer: Response | undefined;
-    let asked = 0;
+    let askedAt = 0;
     while (!answer) {
       const reused = channel !== undefined;
       if (!channel) {
@@ -387,7 +396,7 @@ export async function buy(
       });
       // The channel is there for the next question.
       if (stop.aborted) return change({ stage: "finished", stopped: true });
-      asked = performance.now();
+      askedAt = performance.now();
       try {
         answer = await ask(channel);
       } catch (error) {
@@ -433,7 +442,7 @@ export async function buy(
             break;
           }
           change({
-            firstBlockMs: purchase.firstBlockMs ?? performance.now() - asked,
+            firstBlockMs: purchase.firstBlockMs ?? performance.now() - askedAt,
             blocks: [...purchase.blocks, { number: block, sealed }],
           });
           unsettled++;
