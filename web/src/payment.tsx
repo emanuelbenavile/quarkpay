@@ -1,3 +1,4 @@
+import { productOf } from "./catalog.ts";
 import { type ReactNode, useEffect, useState } from "react";
 import type { Terms } from "../../protocol/channel.ts";
 import { toHex } from "../../protocol/hex.ts";
@@ -90,7 +91,7 @@ export function Payment({ id, snapshot, children }: { id: string; snapshot: Snap
   const price = record ? BigInt(record.price_per_block) : channel?.price;
   const opened = blocks.at(-1)?.block ?? (channel ? blocksOf(channel) : 0);
   const maxBlocks = record?.max_blocks ?? channel?.maxBlocks ?? 0;
-  const model = snapshot && (record ? snapshot.provider.models.find((one) => one.id === record.model)?.name ?? record.model
+  const model = snapshot && (record ? productOf(snapshot.provider, record.model)?.name ?? record.model
     : channel && modelOf(channel, snapshot.provider)?.name);
   const provider = record?.provider ?? channel?.provider;
   const claim = channel?.claims.at(-1);

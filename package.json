@@ -7,7 +7,7 @@
     "node": ">=22.19"
   },
   "scripts": {
-    "check": "tsc --noEmit && wrangler types server/worker-configuration.d.ts -c server/wrangler.jsonc && tsc --noEmit -p server && tsc --noEmit -p web",
+    "check": "tsc --noEmit && wrangler types server/worker-configuration.d.ts -c server/wrangler.jsonc --strict-vars=false && tsc --noEmit -p server && tsc --noEmit -p web",
     "test": "node --test 'protocol/*.test.ts' 'proxy/*.test.ts' 'server/*.test.ts'",
     "web": "vite web",
     "build": "vite build web",
@@ -17,7 +17,9 @@
     "testnet:payments": "node scripts/testnet-payments.ts",
     "testnet:worker": "node scripts/testnet-worker.ts",
     "testnet:reuse": "node scripts/testnet-reuse.ts",
-    "testnet:cut": "node scripts/testnet-cut.ts"
+    "testnet:cut": "node scripts/testnet-cut.ts",
+    "testnet:payout": "node scripts/testnet-payout.ts",
+    "testnet:services": "node scripts/testnet-services.ts"
   },
   "dependencies": {
     "@creit-tech/stellar-wallets-kit": "npm:@jsr/creit-tech__stellar-wallets-kit@2.8.0",

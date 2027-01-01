@@ -1,0 +1,17 @@
+[package]
+name = "payout"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+channel = { path = "../channel" }
+soroban-sdk = { workspace = true, features = ["testutils"] }
+ed25519-dalek = "2.2"

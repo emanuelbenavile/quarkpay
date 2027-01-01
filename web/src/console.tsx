@@ -1,5 +1,6 @@
 import { lazy, type ReactNode, Suspense, useMemo, useState } from "react";
 import { Backdrop } from "./backdrop.tsx";
+import { KIND_NAMES } from "./catalog.ts";
 import { Logotype } from "./brand.tsx";
 import { Legend, StackedBars } from "./chart.tsx";
 import { amount, blocksOf, type Channel, links, modelOf, type Snapshot, short, type State, sum, useSnapshot, when } from "./data.ts";
@@ -10,6 +11,7 @@ import type { Wallet } from "./network.ts";
 import { Payment } from "./payment.tsx";
 import { Projects } from "./projects.tsx";
 import { Link, navigate } from "./router.tsx";
+import { Sell } from "./sell.tsx";
 import { median, useRuns } from "./runs.ts";
 import { TakeBack } from "./takeback.tsx";
 import { chartOf, type Period, PERIODS, salesOf, totalsOf, type View, viewOf } from "./usage.ts";
@@ -23,12 +25,13 @@ const GuestPlayground = lazy(() => import("./playground.tsx").then(({ GuestPlayg
 interface PageProps { snapshot: Snapshot; wallet?: Wallet }
 
 const PAGES: Record<string, { title: string; about: string; page: (props: PageProps & { money?: Money }) => ReactNode; private?: boolean }> = {
-  "/console": { title: "Overview", about: "Payments for AI answers, read from Stellar testnet.", page: Overview, private: true },
-  "/console/playground": { title: "Playground", about: "Pay for each block of the answer as it arrives.", page: ({ snapshot, wallet, money }) => <Playground provider={snapshot.provider} wallet={wallet!} money={money!} /> },
+  "/console": { title: "Overview", about: "Payments for AI and API calls, read from Stellar testnet.", page: Overview, private: true },
+  "/console/playground": { title: "Playground", about: "Pick something, call it and pay only for what arrives.", page: ({ snapshot, wallet, money }) => <Playground provider={snapshot.provider} wallet={wallet!} money={money!} /> },
   "/console/usage": { title: "Usage", about: "What was sold, how much of each deposit was used and what the network charged.", page: Usage, private: true },
-  "/console/models": { title: "Models", about: "What this provider sells, and the parameters it accepts.", page: Models },
+  "/console/models": { title: "Catalog", about: "Every model and service that you can pay for, with its price.", page: Models },
   "/console/payments": { title: "Payments", about: "Open one to see how each block was paid, and check it yourself.", page: Payments },
   "/console/api": { title: "Add to your app", about: "Your app keeps its OpenAI client and pays for each block as it arrives.", page: Projects },
+  "/console/services": { title: "Sell your API", about: "Other developers pay you in USDC for each call that works.", page: Sell },
 };
 
 export function Console({ path }: { path: string }) {
@@ -92,6 +95,11 @@ export function Console({ path }: { path: string }) {
             ) : current.page === Projects ? (
               <Projects
                 key={signedIn?.wallet.address} id={project} snapshot={snapshot} wallet={signedIn?.wallet}
+                silent={signedIn && byPrivy(signedIn.session.account.id)} onSignIn={() => setSigningIn(true)}
+              />
+            ) : current.page === Sell ? (
+              <Sell
+                key={signedIn?.wallet.address} snapshot={snapshot} wallet={signedIn?.wallet}
                 silent={signedIn && byPrivy(signedIn.session.account.id)} onSignIn={() => setSigningIn(true)}
               />
             ) : !signedIn ? <current.page snapshot={snapshot} wallet={guest.wallet} /> : (
@@ -297,7 +305,7 @@ function Usage(props: PageProps) {
   const { snapshot } = props;
   const [view, filters] = useView(props);
   const opened = view.channels.filter(({ openedAt }) => openedAt >= view.from);
-  const groups = [...view.provider.models.map(({ id, name }) => ({ id, name })), { id: undefined, name: "Other providers" }]
+  const groups = [...[...view.provider.models, ...view.provider.services].map(({ id, name }) => ({ id, name })), { id: undefined, name: "Other providers" }]
     .map(({ id, name }) => ({ name, channels: opened.filter((channel) => modelOf(channel, view.provider)?.id === id) }))
     .filter(({ channels }) => channels.length);
   return (
@@ -308,7 +316,7 @@ function Usage(props: PageProps) {
         <div className="panel-head"><h2>Deposits used</h2></div>
         {groups.length ? (
           <table>
-            <thead><tr><th>Model</th><th className="number">Payments</th><th className="number">Blocks</th><th className="number">Deposited</th><th className="number">Paid</th><th>Used</th></tr></thead>
+            <thead><tr><th>Sold</th><th className="number">Payments</th><th className="number">Blocks</th><th className="number">Deposited</th><th className="number">Paid</th><th>Used</th></tr></thead>
             <tbody>
               {groups.map(({ name, channels }) => {
                 const deposit = sum(channels, (channel) => channel.deposit);
@@ -326,7 +334,7 @@ function Usage(props: PageProps) {
               })}
             </tbody>
           </table>
-        ) : <p className="nothing">Nobody paid for an answer in this period.</p>}
+        ) : <p className="nothing">Nobody paid for anything in this period.</p>}
       </section>
       <section className="panel">
         <div className="panel-head"><h2>What Stellar charged</h2></div>
@@ -414,23 +422,45 @@ function Payments({ snapshot, wallet }: PageProps) {
 }
 
 function Models({ snapshot: { provider, channels } }: { snapshot: Snapshot }) {
+  const soldOf = (id: string) => salesOf(channels.filter((channel) => modelOf(channel, provider)?.id === id)).reduce((total, { blocks }) => total + blocks, 0);
   return (
     <>
+      {provider.services.length > 0 && (
+        <section className="panel">
+          <div className="panel-head"><h2>Paid by the call</h2><Link href="/console/services">Sell your API here</Link></div>
+          <div className="scroll">
+            <table>
+              <thead><tr><th>Service</th><th>Kind</th><th>Sold by</th><th className="number">Price per call, USDC</th><th className="number">Calls sold</th><th><span className="unseen">Try it</span></th></tr></thead>
+              <tbody>
+                {provider.services.map((service) => (
+                  <tr key={service.id}>
+                    <td title={service.about}>{service.name}<br /><code>{service.id}</code></td>
+                    <td>{KIND_NAMES[service.kind]}</td>
+                    <td>{service.by ?? "QuarkPay"}</td>
+                    <td className="number">{amount(BigInt(service.price_per_block), 7)}</td>
+                    <td className="number">{soldOf(service.id)}</td>
+                    <td><Link href={`/console/playground?kind=${service.kind}`}>Try it</Link></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="note">A call that fails costs nothing. Services with a domain are sold by others, who proved that the domain is theirs.</p>
+        </section>
+      )}
       <section className="panel">
+        <div className="panel-head"><h2>Text, paid by the block</h2></div>
         <table>
           <thead><tr><th>Model</th><th>Name in the API</th><th className="number">Price per block, USDC</th><th className="number">Blocks sold</th></tr></thead>
           <tbody>
-            {provider.models.map((model) => {
-              const sold = salesOf(channels.filter((channel) => modelOf(channel, provider)?.id === model.id));
-              return (
-                <tr key={model.id}>
-                  <td>{model.name}</td>
-                  <td><code>{model.id}</code></td>
-                  <td className="number">{amount(BigInt(model.price_per_block))}</td>
-                  <td className="number">{sold.reduce((total, { blocks }) => total + blocks, 0)}</td>
-                </tr>
-              );
-            })}
+            {provider.models.map((model) => (
+              <tr key={model.id}>
+                <td>{model.name}</td>
+                <td><code>{model.id}</code></td>
+                <td className="number">{amount(BigInt(model.price_per_block))}</td>
+                <td className="number">{soldOf(model.id)}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
         <p className="note">A block has up to {provider.tokens_per_block} tokens. These are test prices. The contract accepts any price from 0.0000001 USDC per block.</p>

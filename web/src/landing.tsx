@@ -60,6 +60,7 @@ export function Landing() {
           <dl className="who">
             {t.who.cases.map(([name, text]) => <div key={name}><dt>{name}</dt><dd>{text}</dd></div>)}
           </dl>
+          <p className="actions"><Link href="/console/services" className="button second">{t.who.sell}</Link></p>
         </Panel>
 
         <Panel className="band"><OnStellar lang={lang} /></Panel>

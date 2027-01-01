@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ChannelEvent, Synced } from "../../protocol/events.ts";
-
-export interface Model { id: string; name: string; price_per_block: string }
+import { type Model, productOf, type Service } from "./catalog.ts";
 
 export interface Provider {
   contract: string;
@@ -13,6 +12,9 @@ export interface Provider {
   /** Of one channel, which can have several answers. */
   max_channel_blocks: number;
   models: Model[];
+  services: Service[];
+  /** What somebody needs to sell a service here, and what QuarkPay keeps of each sale. */
+  payout: { wasm_hash: string; fee_bps: number };
 }
 
 export interface Claim { blocks: number; paid: bigint; key: string; at: number; tx: string }
@@ -34,6 +36,8 @@ export interface Channel {
   paid: bigint;
   returned: bigint;
   state: State;
+  /** The id of the model or service it buys, if the server saw a request. */
+  product?: string;
 }
 
 export interface Snapshot {
@@ -49,7 +53,7 @@ export async function getJson<T>(path: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export function toChannels(events: ChannelEvent[], now: number): Channel[] {
+export function toChannels(events: ChannelEvent[], now: number, sold: Synced["sold"] = {}): Channel[] {
   const channels = new Map<string, Channel>();
   // They come newest first.
   for (const { type, channel: id, at, tx, data } of events.toReversed()) {
@@ -68,6 +72,7 @@ export function toChannels(events: ChannelEvent[], now: number): Channel[] {
         paid: 0n,
         returned: 0n,
         state: "open",
+        ...(sold[id] && { product: sold[id] }),
       });
       continue;
     }
@@ -102,11 +107,11 @@ export function useSnapshot(every = REFRESH_MS): { snapshot: Snapshot | undefine
     const load = async () => {
       if (document.hidden) return;
       try {
-        const [provider, { events, as_of }] = await Promise.all([
+        const [provider, { events, as_of, sold }] = await Promise.all([
           getJson<Provider>("/provider"), getJson<Synced>("/channels"),
         ]);
         if (stopped) return;
-        setSnapshot({ provider, events, channels: toChannels(events, Date.now() / 1_000), asOf: as_of });
+        setSnapshot({ provider, events, channels: toChannels(events, Date.now() / 1_000, sold), asOf: as_of });
         setError(undefined);
       } catch (reason) {
         if (!stopped) setError(reason);
@@ -120,8 +125,9 @@ export function useSnapshot(every = REFRESH_MS): { snapshot: Snapshot | undefine
   return { snapshot, error };
 }
 
-/** The network does not know about models. This provider sells each one at its own price. */
+/** What a channel buys. One that never got a request is told apart by its price, which no two models share. */
 export function modelOf(channel: Channel, provider: Provider): Model | undefined {
+  if (channel.product) return productOf(provider, channel.product);
   if (channel.provider !== provider.provider) return undefined;
   return provider.models.find(({ price_per_block }) => BigInt(price_per_block) === channel.price);
 }

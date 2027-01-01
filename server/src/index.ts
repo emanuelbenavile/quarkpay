@@ -1,18 +1,22 @@
 import { StrKey } from "@stellar/stellar-sdk";
 import { fromHex, toHex } from "../../protocol/hex.ts";
 import { signedInBy } from "../../protocol/sign-in.ts";
-import type { Order } from "./answer.ts";
+import { FEE_BPS } from "../../protocol/payout.ts";
+import { findService, type Order, type Request as Asked } from "./answer.ts";
 import { QUOTA_USED_UP } from "./free-quota.ts";
 import { MAX_BLOCKS, MAX_CHANNEL_BLOCKS, type Message, models, TOKENS_PER_BLOCK } from "./models.ts";
+import { parseListing } from "./market.ts";
 import { parsePlan } from "./projects.ts";
 import { anchorOfQuote, isBetween, newQuote, parseQuote } from "./quote.ts";
 import { addressOf, newSession } from "./session.ts";
-import { contractId, providerAddress } from "./stellar.ts";
+import { ownServices } from "./services.ts";
+import { contractId, payoutWasm, providerAddress } from "./stellar.ts";
 
 export { Answer } from "./answer.ts";
 export { ClaimQueue } from "./claim-queue.ts";
 export { FreeQuota } from "./free-quota.ts";
 export { History } from "./history.ts";
+export { Market } from "./market.ts";
 export { Projects } from "./projects.ts";
 
 /** Any page can read a payment, so a buyer does not need this one to check it. */
@@ -35,6 +39,12 @@ export default {
           max_blocks: MAX_BLOCKS,
           max_channel_blocks: MAX_CHANNEL_BLOCKS,
           models: models.map(({ id, name, price_per_block }) => ({ id, name, price_per_block })),
+          services: [
+            ...ownServices.map(({ id, name, kind, about, price_per_block, fields }) => ({ id, name, kind, about, price_per_block, fields })),
+            ...(await env.MARKET.getByName("all").forSale()),
+          ],
+          // What a new provider needs to create the contract that it is paid through.
+          payout: { wasm_hash: payoutWasm, fee_bps: FEE_BPS },
         });
       }
       if (request.method === "GET" && pathname === "/channels") return json(await env.HISTORY.getByName("all").read());
@@ -45,6 +55,7 @@ export default {
         return payment ? json(payment, 200, PUBLIC) : json({ error: "there is no record of this payment" }, 404, PUBLIC);
       }
       if (/^\/projects(\/|$)/.test(pathname)) return await projects(request, env, pathname);
+      if (/^\/services(\/|$)/.test(pathname)) return await services(request, env, pathname, visitor);
       if (request.method !== "POST") return json({ error: "not found" }, 404);
 
       if (pathname === "/sessions") {
@@ -55,9 +66,13 @@ export default {
 
       if (pathname === "/quotes") {
         const body = await readJson(request);
-        const quote = newQuote(body?.["model"], body?.["max_blocks"], body?.["seconds"]);
+        const id = String(body?.["model"]);
+        const model = models.find((one) => one.id === id);
+        const product = model ?? (await findService(env, id));
+        const quote = product && newQuote(product, body?.["max_blocks"], body?.["seconds"]);
         if (!quote) return json({ error: `expected a model, 1 to ${MAX_CHANNEL_BLOCKS} max_blocks and 120 to 3600 seconds` }, 400);
-        if (await env.FREE_QUOTA.getByName("today").isUsedUp()) return json({ error: QUOTA_USED_UP }, 503);
+        const usesAi = model || ownServices.some((service) => service.id === id && service.ai);
+        if (usesAi && await env.FREE_QUOTA.getByName("today").isUsedUp()) return json({ error: QUOTA_USED_UP }, 503);
         // Only an early warning, before the deposit. The turn is reserved with the first payment.
         if (!(await env.CLAIM_QUEUE.getByName("provider").hasRoom(quote.deadline * 1_000))) {
           return json({ error: "the provider has no room to collect another payment by that deadline, try again in a few minutes" }, 503);
@@ -81,7 +96,7 @@ export default {
       const { success } = await env.VISITORS.limit(visitor);
       if (!success) return json({ error: "too many questions, wait a minute" }, 429);
       const order = parseOrder(await readJson(request));
-      if (!order) return json({ error: "expected quote, channel, number, first_block, max_blocks, messages and signature" }, 400);
+      if (!order) return json({ error: "expected quote, channel, number, first_block, max_blocks, messages or input, and signature" }, 400);
       if (toHex(await anchorOfQuote(env, order.quote)) !== anchor) return json({ error: "the quote was changed" }, 422);
       const refusal = await answer.ask(order);
       if (refusal) return json({ error: refusal.error, unpaid: refusal.unpaid }, refusal.status);
@@ -131,6 +146,43 @@ async function projects(request: Request, env: Env, pathname: string): Promise<R
   return json({ error: "not found" }, 404);
 }
 
+/** The services that whoever signed in sells. */
+async function services(request: Request, env: Env, pathname: string, visitor: { key: string }): Promise<Response> {
+  const owner = await addressOf(env, request);
+  if (!owner) return json({ error: "sign in first" }, 401);
+  const market = env.MARKET.getByName("all");
+  const missing = () => json({ error: "you have no service with that id" }, 404);
+  const listingOf = async () => parseListing(await readJson(request), env.LOCAL_APIS === "yes");
+
+  if (pathname === "/services") {
+    if (request.method === "GET") return json({ services: await market.mine(owner) });
+    if (request.method !== "POST") return json({ error: "not found" }, 404);
+    const listing = await listingOf();
+    if (typeof listing === "string") return json({ error: listing }, 400);
+    const offer = await market.add(owner, listing);
+    return "error" in offer ? json(offer, 409) : json(offer, 201);
+  }
+
+  const [, id, action] = /^\/services\/([a-z0-9-]{1,60})(?:\/(test|publish))?$/.exec(pathname) ?? [];
+  if (!id) return json({ error: "not found" }, 404);
+  if (action && request.method === "POST") {
+    // Both call the address of somebody else.
+    if (!(await env.VISITORS.limit(visitor)).success) return json({ error: "too many tests, wait a minute" }, 429);
+    const result = action === "test" ? await market.test(owner, id)
+      : await market.publish(owner, id, String((await readJson(request))?.["pay_to"]));
+    if (!result) return missing();
+    return json(result, "error" in result ? 422 : 200);
+  }
+  if (!action && request.method === "PUT") {
+    const listing = await listingOf();
+    if (typeof listing === "string") return json({ error: listing }, 400);
+    const offer = await market.change(owner, id, listing);
+    return offer ? json(offer) : missing();
+  }
+  if (!action && request.method === "DELETE") return (await market.remove(owner, id)) ? json({ removed: id }) : missing();
+  return json({ error: "not found" }, 404);
+}
+
 async function readJson(request: Request): Promise<Record<string, unknown> | undefined> {
   if (Number(request.headers.get("content-length") ?? Infinity) > MAX_BODY) return undefined;
   try {
@@ -148,17 +200,26 @@ function parseOrder(body: Record<string, unknown> | undefined): Order | undefine
   const number = body?.["number"];
   const first = body?.["first_block"];
   const blocks = body?.["max_blocks"];
-  const messages = body?.["messages"];
-  const temperature = body?.["temperature"] ?? 0.6;
   if (!quote || !channel || !signature || !isBetween(number, 1, 0xffff_ffff)) return undefined;
   if (!isBetween(first, 1, MAX_CHANNEL_BLOCKS) || !isBetween(blocks, 1, MAX_BLOCKS)) return undefined;
+  const request = body && parseRequest(body);
+  return request && { quote, channel, number, first, blocks, signature, request };
+}
+
+function parseRequest(body: Record<string, unknown>): Asked | undefined {
+  const { messages, temperature = 0.6, input } = body;
+  if (input !== undefined) {
+    if (typeof input !== "object" || input === null || messages !== undefined) return undefined;
+    const fields = Object.entries(input as Record<string, unknown>);
+    // The service decides which fields it takes. Here they only have to be texts.
+    if (!fields.every((field): field is [string, string] => typeof field[1] === "string")) return undefined;
+    if (fields.reduce((size, [, value]) => size + value.length, 0) > MAX_QUESTION) return undefined;
+    return { input: Object.fromEntries(fields) };
+  }
   if (!Array.isArray(messages) || messages.length === 0 || !messages.every(isMessage)) return undefined;
   if (messages.reduce((size, { content }) => size + content.length, 0) > MAX_QUESTION) return undefined;
   if (typeof temperature !== "number" || temperature < 0 || temperature > 2) return undefined;
-  return {
-    quote, channel, number, first, blocks, signature, temperature,
-    messages: messages.map(({ role, content }) => ({ role, content })),
-  };
+  return { temperature, messages: messages.map(({ role, content }) => ({ role, content })) };
 }
 
 function isMessage(value: unknown): value is Message {

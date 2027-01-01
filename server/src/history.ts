@@ -27,6 +27,7 @@ export class History extends DurableObject<Env> {
         at INTEGER NOT NULL, tx TEXT NOT NULL, data TEXT NOT NULL
       ) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS fees (tx TEXT PRIMARY KEY, fee INTEGER NOT NULL) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS sales (channel TEXT PRIMARY KEY, product TEXT NOT NULL) WITHOUT ROWID;
     `);
   }
 
@@ -45,7 +46,21 @@ export class History extends DurableObject<Env> {
       )
       .toArray();
     const events = rows.map((row) => ({ ...row, data: JSON.parse(row.data) }) as ChannelEvent);
-    return { as_of: this.ctx.storage.kv.get<number>("as_of") ?? 0, events };
+    return { as_of: this.ctx.storage.kv.get<number>("as_of") ?? 0, events, sold: this.#sold() };
+  }
+
+  /** What a channel buys. The contract does not know it, so this is the word of the server. */
+  sold(channel: string, product: string): void {
+    this.ctx.storage.sql.exec("INSERT OR IGNORE INTO sales VALUES (?, ?)", channel, product);
+  }
+
+  #sold(): Record<string, string> {
+    const rows = this.ctx.storage.sql
+      .exec<{ channel: string; product: string }>(
+        "SELECT channel, product FROM sales WHERE channel IN (SELECT channel FROM events ORDER BY id DESC LIMIT ?)", NEWEST,
+      )
+      .toArray();
+    return Object.fromEntries(rows.map(({ channel, product }) => [channel, product]));
   }
 
   /** The anchor that a channel was opened with, even if the contract already deleted it. */

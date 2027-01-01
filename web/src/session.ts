@@ -1,3 +1,4 @@
+import type { Delivery, Field, Kind } from "../../protocol/request.ts";
 import type { Wallet, Watch } from "./network.ts";
 
 const KEY = "quarkpay/session";
@@ -58,7 +59,7 @@ async function ask<T>(path: string, method: string, token?: string, body?: unkno
   const answer = (await response.json().catch(() => undefined)) as (T & { error?: string }) | undefined;
   if (response.status === 401 && token) {
     forgetSession();
-    throw new SignedOut("Your session ended. Sign again to see your projects.");
+    throw new SignedOut("Your session ended. Sign again to go on.");
   }
   if (!response.ok || !answer) throw new Error(answer?.error ? `It did not work: ${answer.error}.` : `The server answered ${response.status}`);
   return answer;
@@ -80,3 +81,35 @@ export const addProject = (token: string, plan: Plan) => ask<Project>("/projects
 export const changeProject = (token: string, id: string, plan: Plan) => ask<Project>(`/projects/${id}`, "PUT", token, plan);
 export const addAccount = (token: string, id: string, account: string) => ask<Project>(`/projects/${id}/accounts`, "POST", token, { account });
 export const removeProject = (token: string, id: string) => ask<unknown>(`/projects/${id}`, "DELETE", token);
+
+/** What a seller says about a service. */
+export interface Listing {
+  name: string;
+  kind: Kind;
+  about: string;
+  url: string;
+  method: "GET" | "POST";
+  fields: Pick<Field, "name" | "label" | "example">[];
+  /** Of one call, in units of USDC with 7 decimals. */
+  price: string;
+  /** What the JSON of a good answer has. */
+  check?: { field: string; value?: string };
+}
+
+export interface Offer extends Listing {
+  id: string;
+  token: string;
+  /** Unix time in seconds. */
+  created: number;
+  tested: boolean;
+  published: boolean;
+  /** The contract that gets the money of each sale. */
+  pay_to?: string;
+}
+
+export const listServices = async (token: string) => (await ask<{ services: Offer[] }>("/services", "GET", token)).services;
+export const addService = (token: string, listing: Listing) => ask<Offer>("/services", "POST", token, listing);
+export const changeService = (token: string, id: string, listing: Listing) => ask<Offer>(`/services/${id}`, "PUT", token, listing);
+export const removeService = (token: string, id: string) => ask<unknown>(`/services/${id}`, "DELETE", token);
+export const testService = (token: string, id: string) => ask<{ delivery: Delivery; offer: Offer }>(`/services/${id}/test`, "POST", token);
+export const publishService = (token: string, id: string, pay_to: string) => ask<Offer>(`/services/${id}/publish`, "POST", token, { pay_to });
