@@ -2,6 +2,7 @@ import {
   Account, Asset, BASE_FEE, Keypair, Networks, Operation, rpc, scValToNative, TransactionBuilder, xdr,
 } from "@stellar/stellar-sdk";
 import { toHex } from "../../protocol/hex.ts";
+import { signInFor } from "../../protocol/sign-in.ts";
 import { Rejected } from "./errors.ts";
 
 export const PASSPHRASE = Networks.TESTNET;
@@ -129,6 +130,12 @@ export async function outcome<T extends { status: string }>(look: () => Promise<
     if (Date.now() > expiry + SILENT_MS) throw new Error("Stellar did not answer");
     await pause(1_000);
   }
+}
+
+/** Proves who has the account with a signature that can never be sent, so it costs nothing and moves nothing. */
+export async function prove(wallet: Wallet, watch: Watch = {}): Promise<string> {
+  const transaction = TransactionBuilder.fromXDR(signInFor(wallet.address, PASSPHRASE), PASSPHRASE) as ReturnType<typeof draft>;
+  return (await signedBy(wallet, transaction, watch)).toXDR();
 }
 
 async function submit(

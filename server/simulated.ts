@@ -49,6 +49,7 @@ const load = (path: string): Promise<any> => import(new URL(path, import.meta.ur
 const { Answer } = await load("./src/answer.ts");
 const { ClaimQueue } = await load("./src/claim-queue.ts");
 const { FreeQuota } = await load("./src/free-quota.ts");
+const { Projects } = await load("./src/projects.ts");
 export const { models } = (await load("./src/models.ts")) as { models: { price_per_block: string }[] };
 const { default: worker } = await load("./src/index.ts");
 export const { buy, findChannel, recover } = (await load("../web/src/buyer.ts")) as typeof import("../web/src/buyer.ts");
@@ -107,7 +108,8 @@ export class World {
     this.#env = {
       world: this, NETWORK_PASSPHRASE: PASSPHRASE, TOKEN, QUOTE_SECRET: "test", REQUESTS: allowed, VISITORS: allowed,
       ANSWER: this.#namespace("answer", Answer), CLAIM_QUEUE: this.#namespace("queue", ClaimQueue),
-      FREE_QUOTA: this.#namespace("quota", FreeQuota), HISTORY: { getByName: () => ({ anchorOf: this.#anchorOf }) }, AI: { run: this.#model },
+      FREE_QUOTA: this.#namespace("quota", FreeQuota), PROJECTS: this.#namespace("projects", Projects),
+      HISTORY: { getByName: () => ({ anchorOf: this.#anchorOf }) }, AI: { run: this.#model },
     };
     Object.assign(globalThis, { world: this, fetch: this.fetch });
   }

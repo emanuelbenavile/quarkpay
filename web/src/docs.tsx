@@ -1,33 +1,25 @@
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import example from "../../scripts/first-answer.ts?raw";
 import { Backdrop } from "./backdrop.tsx";
 import { Bar } from "./bar.tsx";
-import { Copy } from "./copy-button.tsx";
-import { links } from "./data.ts";
-import { CLIENT, PROXY } from "./snippets.ts";
+import { Code } from "./code.tsx";
+import { getJson, links, type Provider } from "./data.ts";
+import { explain } from "./errors.ts";
+import { Reference } from "./reference.tsx";
 import { useSection } from "./router.tsx";
+import { blocksFor, choose, count, priceOf, type Setup, SetupPanel, SetupProject, setupOf, stepsOf, useChoices } from "./setup.tsx";
 
-const base = location.origin;
 const EXAMPLE = `${links.code}/blob/main/scripts/first-answer.ts`;
 
 const SECTIONS = [
   ["start", "Quick start"],
-  ["app", "Use it from your app"],
-  ["flow", "The full flow"],
-  ["endpoints", "Endpoints"],
+  ["endpoints", "API reference"],
+  ["flow", "Build your own client"],
   ["errors", "Errors"],
   ["contract", "The contract"],
   ["costs", "What it costs"],
   ["mpp", "QuarkPay or MPP"],
   ["limits", "Limits"],
-] as const;
-
-const ENDPOINTS = [
-  ["GET /provider", "", "The contract, the provider's account, the token, and the models with their price per block."],
-  ["POST /quotes", "model, max_blocks (1 to 100), seconds (120 to 3600, optional, 900 by default)", "A signed quote and the anchor: the hash that every key of this channel leads to."],
-  ["POST /answers/:anchor", "quote, channel, number, first_block, max_blocks (1 to 20), messages, temperature (0 to 2, optional, 0.6 by default), signature", "One line of JSON for each locked block, then a last line with the number of blocks. Each block is sent once the one before it is paid."],
-  ["POST /answers/:anchor/vouchers", "blocks, signature, last (optional)", "The key of that block. With last, nothing else of that answer is written."],
-  ["GET /channels", "", "Every channel of this contract, from its events on Stellar."],
 ] as const;
 
 const ERRORS = [
@@ -61,12 +53,17 @@ const FEES = [
   ["Whole channel", "", "0.0151 XLM", "$0.0017"],
 ] as const;
 
-const SHARES = [
-  ["1", "0.01 USDC", "17%"],
-  ["5", "0.05 USDC", "3.3%"],
-  ["20", "0.20 USDC", "0.8%"],
-  ["40", "0.40 USDC", "0.4%"],
-] as const;
+/** Of a whole channel, in dollars. */
+const CHANNEL_FEE = 0.0017;
+
+/** What the fees weigh with the price and the cap of this setup. */
+function sharesOf({ model, cap }: Setup): string[][] {
+  const most = blocksFor(cap, model);
+  return [...new Set([1, 5, 20, most])].filter((blocks) => blocks <= most).sort((a, b) => a - b).map((blocks) => {
+    const paid = (Number(priceOf(model)) * blocks) / 1e7;
+    return [count(blocks), `${paid.toLocaleString("en-US", { maximumFractionDigits: 7 })} USDC`, `${((CHANNEL_FEE / paid) * 100).toLocaleString("en-US", { maximumSignificantDigits: 2 })}%`];
+  });
+}
 
 const COMPARISON = [
   ["Use it when", "You already trust the provider.", "You do not know the provider."],
@@ -79,6 +76,8 @@ const COMPARISON = [
 ] as const;
 
 const LIMITS = [
+  ["What your app can send", "Text, with or without streaming. Not tools, images, audio or JSON mode."],
+  ["If a block does not open", "Your app gets an error and nothing more is signed. What you did not use comes back when the deposit expires."],
   ["Quality", "The contract proves that the key is right, not that the text is. If a block is wrong, stop signing: you lose that block, not the deposit."],
   ["The size of a block", "Up to 100 tokens. The last one is usually shorter and costs the same."],
   ["Privacy", "The provider reads your question, as with any AI API. A key published on Stellar opens its block and the ones before it for anyone who has the locked text."],
@@ -86,7 +85,13 @@ const LIMITS = [
 ] as const;
 
 export function Docs() {
-  useSection();
+  const choices = useChoices();
+  const [provider, setProvider] = useState<Provider>();
+  const [error, setError] = useState<unknown>();
+  useEffect(() => { getJson<Provider>("/provider").then(setProvider, setError); }, []);
+  useSection(provider !== undefined);
+  const setup = provider && setupOf(choices, provider);
+  const waiting = <p>{error === undefined ? "Reading the prices…" : explain(error, "en")}</p>;
   useEffect(() => { document.documentElement.lang = "en"; }, []);
   return (
     <div className="landing docs">
@@ -94,8 +99,8 @@ export function Docs() {
       <Bar lang="en" />
       <main>
         <header className="intro" data-calm>
-          <h1>Pay for AI one block at a time</h1>
-          <p>No account and no API key. You lock a deposit, the answer arrives locked, and each voucher you sign opens one block.</p>
+          <h1>{choices.id ? `Docs for ${choices.name}` : "Pay for AI one block at a time"}</h1>
+          <p>{setup ? `${setup.model.name}, up to ${setup.cap} USDC per run. No API key.` : "No account and no API key."}</p>
         </header>
         <div className="sheet guide">
           <nav aria-label="On this page">
@@ -104,34 +109,17 @@ export function Docs() {
           </nav>
           <div>
             <Section id="start">
-              <p>See the models and their prices:</p>
-              <Code text={`curl ${base}/provider`} />
-              <p>Ask for a quote. It is free, and it fixes the price, the number of blocks and the deadline of the channel:</p>
-              <Code text={`curl ${base}/quotes \\\n  -d '{"model":"llama-3.1-8b","max_blocks":4}'`} />
-              <p>Buy a whole answer on testnet. The script creates an account, gets test money and pays for each block:</p>
-              <Code text={`git clone ${links.code}\ncd quarkpay && npm install\nnode scripts/first-answer.ts "What is a payment channel?"`} />
+              {setup ? stepsOf(setup).map(({ title, file }) => <div key={file.name}><h3>{title}</h3><Code files={[file]} /></div>) : waiting}
             </Section>
-            <Section id="app">
-              <p>If your app already uses OpenAI's format, start this on your machine. The cap is the most it can spend, in test USDC:</p>
-              <Code text={PROXY} />
-              <p>Then change the base URL of your client. The rest of your code stays the same:</p>
-              <Code text={CLIENT} />
-              <p>It opens a channel for several questions, checks each key and signs one voucher per block. Your app gets plain text, block by block. If a block does not open, your app gets an error and nothing more is signed. What you do not use comes back when the deposit expires.</p>
-              <p>It does not support tools, images, audio or JSON mode. <a href={`${links.code}#use-it-from-your-app`} target="_blank" rel="noreferrer">See every option</a></p>
-            </Section>
+            <Section id="endpoints">{setup ? <Reference provider={provider} setup={setup} /> : waiting}</Section>
             <Section id="flow">
-              <p>This is that script, complete. It uses the <code>protocol</code> folder of the repository, which signs vouchers, checks keys and opens blocks.</p>
-              <Code text={example.trim()} />
-              <p><a href={EXAMPLE} target="_blank" rel="noreferrer">Open this file on GitHub</a></p>
+              <p>One file that opens the channel, checks each key and pays block by block. <a href={EXAMPLE} target="_blank" rel="noreferrer">Open it on GitHub</a></p>
+              <Code files={[
+                { name: "Terminal", text: `git clone ${links.code}\ncd quarkpay && npm install\nnode scripts/first-answer.ts "What is a payment channel?"` },
+                { name: "first-answer.ts", text: setup ? example.trim().replace("models[0].id", `"${setup.model.id}"`) : example.trim(), changed: setup && [`"${setup.model.id}"`] },
+              ]} />
               <h3>If a key does not arrive</h3>
-              <p>The provider can only collect by publishing the key in the contract. Read it with <code>get(id)</code>: if <code>claimed_blocks</code> covers your block, hash <code>last_key</code> once for each block after yours and you have the key you paid for.</p>
-              <p>If the provider never collects, call <code>recover(id)</code> after the deadline and the money comes back.</p>
-            </Section>
-            <Section id="endpoints">
-              <p>Bodies and answers are JSON. An answer from the AI is a stream with one JSON value per line.</p>
-              <Table head={["Request", "Body", "Returns"]} rows={ENDPOINTS} />
-              <p>A voucher is cumulative: one for block 3 also pays for blocks 1 and 2. <code>signature</code> is the ed25519 signature of your session key, in hex.</p>
-              <p>A channel takes several questions, one at a time. Each one has a <code>number</code> higher than the last, starts at the block after the last one paid, and is signed with the same key. <a href={`${links.code}/blob/main/protocol/question.ts`} target="_blank" rel="noreferrer">See what it signs</a></p>
+              <p>The provider can only collect by publishing the key in the contract. Read it with <code>get(id)</code>: if <code>claimed_blocks</code> covers your block, hash <code>last_key</code> once for each block after yours. If it never collects, <code>recover(id)</code> returns the money after the deadline.</p>
             </Section>
             <Section id="errors">
               <p>Every error is <code>{`{"error": "…"}`}</code> with one of these statuses.</p>
@@ -148,9 +136,8 @@ export function Docs() {
             <Section id="costs">
               <p>Opening a block has no network fee. The fees are for the channel, however many blocks or questions it covers:</p>
               <Table plain head={["Transaction", "Who pays", "Average fee", "In dollars"]} rows={FEES} />
-              <p>The bigger the channel, the less they weigh. With blocks at 0.01 USDC:</p>
-              <Table plain head={["Blocks paid", "Paid for the AI", "Fees, as a share of that"]} rows={SHARES} />
-              <p>So put several questions on one deposit. These are averages of 636 testnet transactions, read on December 30, 2026, with XLM at $0.11. Mainnet fees can be different.</p>
+              {setup && <><p>With {setup.model.name} and up to {setup.cap} USDC:</p><Table plain head={["Blocks paid", "Paid for the AI", "Fees, as a share of that"]} rows={sharesOf(setup)} /></>}
+              <p>Averages of 636 testnet transactions, read on December 30, 2026, with XLM at $0.11. Mainnet fees can be different.</p>
             </Section>
             <Section id="mpp">
               <p>An <a href="https://github.com/stellar-experimental/one-way-channel" target="_blank" rel="noreferrer">MPP session</a> also takes one deposit and one signed voucher at a time, with few transactions. Choose by how much you trust the provider:</p>
@@ -161,6 +148,11 @@ export function Docs() {
               <dl>{LIMITS.map(([name, text]) => <div key={name}><dt>{name}</dt><dd>{text}</dd></div>)}</dl>
             </Section>
           </div>
+          {setup && (
+            <aside>
+              <SetupPanel setup={setup} provider={provider} onChange={(next) => choose({ ...choices, ...next })}><SetupProject {...choices} /></SetupPanel>
+            </aside>
+          )}
         </div>
       </main>
     </div>
@@ -169,10 +161,6 @@ export function Docs() {
 
 function Section({ id, children }: { id: typeof SECTIONS[number][0]; children: ReactNode }) {
   return <section id={id}><h2>{SECTIONS.find(([key]) => key === id)![1]}</h2>{children}</section>;
-}
-
-function Code({ text }: { text: string }) {
-  return <div className="code"><pre tabIndex={0}><code>{text}</code></pre><Copy text={text} /></div>;
 }
 
 /** The first column is code, as it names a request or a function, unless the table is plain. */

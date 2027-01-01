@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Wallet } from "./network.ts";
+import { forgetSession } from "./session.ts";
 import type { Connected } from "./wallets.ts";
 
 const KEY = "quarkpay/wallet";
@@ -84,6 +85,7 @@ export function useWallet() {
 
   const disconnect = useCallback(() => {
     remember();
+    forgetSession();
     setSession({ status: "out" });
     if (account) signerOf(account.id).then(({ forget }) => forget()).catch(() => {});
   }, [account]);

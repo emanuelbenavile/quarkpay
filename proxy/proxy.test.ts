@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Budget, toUnits } from "./budget.ts";
 import { ChatError, finishReason, readAsk } from "./chat.ts";
@@ -12,6 +14,12 @@ const hello = [{ role: "user", content: "Hello" }];
 const read = (part: object, only?: string) => readAsk({ model: "a", messages: hello, ...part }, provider, only);
 const refused = (part: object, status = 400) =>
   assert.throws(() => read(part), (error) => error instanceof ChatError && error.status === status);
+
+test("the npm package asks for the versions that are tested here", () => {
+  const read = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8")) as { dependencies: Record<string, string> };
+  const root = read("../package.json").dependencies;
+  for (const [name, version] of Object.entries(read("./package.json").dependencies)) assert.equal(version, root[name], name);
+});
 
 test("a plain request is read as it is", () => {
   assert.deepEqual(read({ temperature: 0.2, stream: true }), {
@@ -102,4 +110,12 @@ test("a price over the limit is refused and one that goes up is told once", () =
   limited.note("a", 100_000n);
   assert.match(limited.accept("a", 150_000n)!, /went up/);
   assert.throws(() => limited.accept("a", 150_001n), (error) => error instanceof ChatError && error.status === 402);
+});
+
+test("only the id that the console gives can name the account of a project", () => {
+  for (const id of ["../account", "my-agent", "998789954B624A32"]) {
+    const { status, stderr, stdout } = spawnSync(process.execPath, [new URL("./index.ts", import.meta.url).pathname, "--project", id], { encoding: "utf8", timeout: 20_000 });
+    assert.notEqual(status, 0);
+    assert.match(stderr + stdout, /--project has to be the id/);
+  }
 });

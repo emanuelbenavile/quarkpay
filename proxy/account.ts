@@ -1,4 +1,5 @@
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { Keypair } from "@stellar/stellar-sdk";
 import { ContractError } from "../protocol/channel.ts";
@@ -9,20 +10,24 @@ import { exists, fund, getUsdc, usdcOf, type Wallet, walletOf } from "../web/src
 /** A deposit that still has money to bring back. `deadline` is in Unix seconds. */
 interface Deposit { channel: string; contract: string; deadline: number }
 
-/** Ignored by git. The key only holds test money, and only this user can read it. */
-const FILE = join(import.meta.dirname, "..", ".quarkpay", "account.json");
+/** In a clone of the repository it stays there, where git ignores it. From npm, in the user's folder: npx can delete its own. */
+const CLONE = join(import.meta.dirname, "..");
+const HOME = existsSync(join(CLONE, "deployments")) ? CLONE : homedir();
+/** A project has an account of its own, so its payments are not mixed with others. */
+const fileOf = (project?: string) => join(HOME, ".quarkpay", `${project ? `project-${project}` : "account"}.json`);
 
+/** The key only holds test money, and only this user can read it. */
 interface Saved { secret: string; deposits: Deposit[] }
 
-const read = () => JSON.parse(readFileSync(FILE, "utf8")) as Saved;
+const read = (file: string) => JSON.parse(readFileSync(file, "utf8")) as Saved;
 
 /** Written to another file first, so stopping the program halfway does not lose the key. */
-function save(saved: Saved): Saved {
-  mkdirSync(dirname(FILE), { recursive: true, mode: 0o700 });
-  const next = `${FILE}.next`;
+function save(file: string, saved: Saved): Saved {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  const next = `${file}.next`;
   writeFileSync(next, JSON.stringify(saved, null, 2), { mode: 0o600 });
   chmodSync(next, 0o600);
-  renameSync(next, FILE);
+  renameSync(next, file);
   return saved;
 }
 
@@ -30,31 +35,34 @@ function save(saved: Saved): Saved {
 export class Account {
   readonly wallet: Wallet;
   readonly #secret: string;
+  readonly #file: string;
   /** One purchase at a time checks the balance, so two do not count the same money. */
   #turn: Promise<unknown> = Promise.resolve();
 
-  private constructor(secret: string) {
+  private constructor(file: string, secret: string) {
+    this.#file = file;
     this.#secret = secret;
     this.wallet = walletOf(Keypair.fromSecret(secret));
   }
 
-  static open(): Account {
+  static open(project?: string): Account {
+    const file = fileOf(project);
     try {
-      return new Account(read().secret);
+      return new Account(file, read(file).secret);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      const { secret } = save({ secret: Keypair.random().secret(), deposits: [] });
-      return new Account(secret);
+      const { secret } = save(file, { secret: Keypair.random().secret(), deposits: [] });
+      return new Account(file, secret);
     }
   }
 
   /** From the file every time: another run of this program may have changed it. */
   get #deposits(): Deposit[] {
-    return read().deposits;
+    return read(this.#file).deposits;
   }
 
   set #deposits(deposits: Deposit[]) {
-    save({ secret: this.#secret, deposits });
+    save(this.#file, { secret: this.#secret, deposits });
   }
 
   /** Gets test money when there is less than `units` of USDC. */
