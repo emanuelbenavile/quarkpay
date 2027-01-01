@@ -1,14 +1,19 @@
+import { StrKey } from "@stellar/stellar-sdk";
 import { fromHex, toHex } from "../../protocol/hex.ts";
+import { signedInBy } from "../../protocol/sign-in.ts";
 import type { Order } from "./answer.ts";
 import { QUOTA_USED_UP } from "./free-quota.ts";
 import { MAX_BLOCKS, MAX_CHANNEL_BLOCKS, type Message, models, TOKENS_PER_BLOCK } from "./models.ts";
+import { parsePlan } from "./projects.ts";
 import { anchorOfQuote, isBetween, newQuote, parseQuote } from "./quote.ts";
+import { addressOf, newSession } from "./session.ts";
 import { contractId, providerAddress } from "./stellar.ts";
 
 export { Answer } from "./answer.ts";
 export { ClaimQueue } from "./claim-queue.ts";
 export { FreeQuota } from "./free-quota.ts";
 export { History } from "./history.ts";
+export { Projects } from "./projects.ts";
 
 /** Any page can read a payment, so a buyer does not need this one to check it. */
 const PUBLIC = { "access-control-allow-origin": "*" };
@@ -39,7 +44,14 @@ export default {
         const payment = anchor && (await env.ANSWER.getByName(anchor).payment(fromHex(channel, 32)!));
         return payment ? json(payment, 200, PUBLIC) : json({ error: "there is no record of this payment" }, 404, PUBLIC);
       }
+      if (/^\/projects(\/|$)/.test(pathname)) return await projects(request, env, pathname);
       if (request.method !== "POST") return json({ error: "not found" }, 404);
+
+      if (pathname === "/sessions") {
+        const { transaction } = (await readJson(request)) ?? {};
+        const address = typeof transaction === "string" ? signedInBy(transaction, env.NETWORK_PASSPHRASE) : undefined;
+        return address ? json(await newSession(env, address), 201) : json({ error: "the signature does not prove who you are" }, 401);
+      }
 
       if (pathname === "/quotes") {
         const body = await readJson(request);
@@ -84,6 +96,40 @@ export default {
     await env.HISTORY.getByName("all").sync();
   },
 } satisfies ExportedHandler<Env>;
+
+/** Every one of these acts on the projects of whoever signed in, and nobody else's. */
+async function projects(request: Request, env: Env, pathname: string): Promise<Response> {
+  const owner = await addressOf(env, request);
+  if (!owner) return json({ error: "sign in first" }, 401);
+  const mine = env.PROJECTS.getByName(owner);
+  const missing = () => json({ error: "you have no project with that id" }, 404);
+  const unclear = () => json({ error: "expected a name of up to 40 characters, way, model and cap" }, 400);
+
+  if (pathname === "/projects") {
+    if (request.method === "GET") return json({ projects: await mine.list() });
+    if (request.method !== "POST") return json({ error: "not found" }, 404);
+    const plan = parsePlan(await readJson(request));
+    if (!plan) return unclear();
+    const project = await mine.add(plan);
+    return project ? json(project, 201) : json({ error: "you have too many projects, remove one first" }, 409);
+  }
+
+  const [, id, accounts] = /^\/projects\/([0-9a-f]{16})(\/accounts)?$/.exec(pathname) ?? [];
+  if (id && accounts && request.method === "POST") {
+    const account = (await readJson(request))?.["account"];
+    if (typeof account !== "string" || !StrKey.isValidEd25519PublicKey(account)) return json({ error: "expected an account" }, 400);
+    const project = await mine.addAccount(id, account);
+    return project ? json(project) : missing();
+  }
+  if (id && !accounts && request.method === "PUT") {
+    const plan = parsePlan(await readJson(request));
+    if (!plan) return unclear();
+    const project = await mine.change(id, plan);
+    return project ? json(project) : missing();
+  }
+  if (id && !accounts && request.method === "DELETE") return (await mine.remove(id)) ? json({ removed: id }) : missing();
+  return json({ error: "not found" }, 404);
+}
 
 async function readJson(request: Request): Promise<Record<string, unknown> | undefined> {
   if (Number(request.headers.get("content-length") ?? Infinity) > MAX_BODY) return undefined;

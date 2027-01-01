@@ -93,7 +93,7 @@ export function toChannels(events: ChannelEvent[], now: number): Channel[] {
 const REFRESH_MS = 15_000;
 
 /** What the network says now, asked again every few seconds while the page is in view. */
-export function useSnapshot(): { snapshot: Snapshot | undefined; error: unknown } {
+export function useSnapshot(every = REFRESH_MS): { snapshot: Snapshot | undefined; error: unknown } {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [error, setError] = useState<unknown>();
 
@@ -113,9 +113,9 @@ export function useSnapshot(): { snapshot: Snapshot | undefined; error: unknown 
       }
     };
     void load();
-    const timer = setInterval(load, REFRESH_MS);
+    const timer = setInterval(load, every);
     return () => { stopped = true; clearInterval(timer); };
-  }, []);
+  }, [every]);
 
   return { snapshot, error };
 }

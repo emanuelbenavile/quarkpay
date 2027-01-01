@@ -11,19 +11,21 @@
       { "name": "ANSWER", "class_name": "Answer" },
       { "name": "CLAIM_QUEUE", "class_name": "ClaimQueue" },
       { "name": "HISTORY", "class_name": "History" },
-      { "name": "FREE_QUOTA", "class_name": "FreeQuota" }
+      { "name": "FREE_QUOTA", "class_name": "FreeQuota" },
+      { "name": "PROJECTS", "class_name": "Projects" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["ClaimQueue"] },
     { "tag": "v2", "new_sqlite_classes": ["Answer"] },
     { "tag": "v3", "new_sqlite_classes": ["History"] },
-    { "tag": "v4", "new_sqlite_classes": ["FreeQuota"] }
+    { "tag": "v4", "new_sqlite_classes": ["FreeQuota"] },
+    { "tag": "v5", "new_sqlite_classes": ["Projects"] }
   ],
   "assets": {
     "directory": "../web/dist",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/provider", "/channels", "/quotes", "/answers/*", "/payments/*"]
+    "run_worker_first": ["/provider", "/channels", "/quotes", "/answers/*", "/payments/*", "/sessions", "/projects", "/projects/*"]
   },
   // The RPC keeps events for about seven days, so they are copied well before that.
   "triggers": { "crons": ["0 */6 * * *"] },

@@ -1,0 +1,31 @@
+{
+  "name": "quarkpay",
+  "version": "0.1.0",
+  "description": "Pay AI on delivery: an endpoint in OpenAI's format on your machine that pays for each block of an answer as it opens. Stellar testnet only.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "homepage": "https://quarkpay.emanuel-benavides.workers.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/emanuelbenavile/quarkpay.git",
+    "directory": "proxy"
+  },
+  "keywords": ["ai", "payments", "stellar", "openai", "agents"],
+  "engines": {
+    "node": ">=22.19"
+  },
+  "bin": {
+    "quarkpay": "dist/quarkpay.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "prepack": "vite build && cp ../LICENSE dist/LICENSE"
+  },
+  "dependencies": {
+    "@noble/ed25519": "^3.3.0",
+    "@stellar/stellar-sdk": "^17.5.0",
+    "undici": "^8.13.1"
+  }
+}

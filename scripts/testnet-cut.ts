@@ -26,8 +26,8 @@ createInterface(program.stdout).on("line", (line) => {
 program.on("exit", (code) => ended(new Error(`The local endpoint ended with ${code}`)));
 await ready;
 
-/** Blocks signed so far, from what the endpoint prints when an answer ends. */
-const signed = () => printed.reduce((total, line) => total + Number(/: (\d+) blocks?,/.exec(line)?.[1] ?? 0), 0);
+/** Blocks signed so far, from the line that the endpoint prints for each one. */
+const signed = () => printed.filter((line) => /^Block \d+ +signed /.test(line)).length;
 
 interface Chunk { choices: { delta: { content?: string } }[]; quarkpay?: { channel: string; blocks: number } }
 

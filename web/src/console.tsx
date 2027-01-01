@@ -8,13 +8,12 @@ import { Funds, type Money } from "./funds.tsx";
 import { useGuest } from "./guest.ts";
 import type { Wallet } from "./network.ts";
 import { Payment } from "./payment.tsx";
+import { Projects } from "./projects.tsx";
 import { Link, navigate } from "./router.tsx";
 import { median, useRuns } from "./runs.ts";
 import { TakeBack } from "./takeback.tsx";
 import { chartOf, type Period, PERIODS, salesOf, totalsOf, type View, viewOf } from "./usage.ts";
 import { byPrivy, PRIVY, useWallet, type Way } from "./wallet.ts";
-import { Copy } from "./copy-button.tsx";
-import { CLIENT, PROXY } from "./snippets.ts";
 
 // It brings the whole Stellar SDK. The rest of the console only reads.
 const Playground = lazy(() => import("./playground.tsx").then(({ Playground }) => ({ default: Playground })));
@@ -29,15 +28,17 @@ const PAGES: Record<string, { title: string; about: string; page: (props: PagePr
   "/console/usage": { title: "Usage", about: "What was sold, how much of each deposit was used and what the network charged.", page: Usage, private: true },
   "/console/models": { title: "Models", about: "What this provider sells, and the parameters it accepts.", page: Models },
   "/console/payments": { title: "Payments", about: "Open one to see how each block was paid, and check it yourself.", page: Payments },
-  "/console/api": { title: "API", about: "Use it from your app, or make the five requests yourself.", page: Api },
+  "/console/api": { title: "Add to your app", about: "Your app keeps its OpenAI client and pays for each block as it arrives.", page: Projects },
 };
 
 export function Console({ path }: { path: string }) {
-  const { snapshot, error } = useSnapshot();
+  const project = /^\/console\/api\/([0-9a-f]{16})$/.exec(path)?.[1];
+  // Whoever adds it is waiting for the first payment.
+  const { snapshot, error } = useSnapshot(project ? 5_000 : undefined);
   const { session, wallet, connect, disconnect } = useWallet();
   // Anyone with its link can open a payment, so it does not ask to sign in.
   const payment = /^\/console\/payments\/([0-9a-f]{64})$/.exec(path)?.[1];
-  const current = PAGES[payment ? "/console/payments" : path] ?? PAGES["/console"]!;
+  const current = PAGES[payment ? "/console/payments" : project ? "/console/api" : path] ?? PAGES["/console"]!;
   const signedIn = session.status === "in" && wallet ? { session, wallet } : undefined;
   const guest = useGuest();
   const [signingIn, setSigningIn] = useState(false);
@@ -69,7 +70,7 @@ export function Console({ path }: { path: string }) {
       <main>
         {payment ? <Payment key={payment} id={payment} snapshot={snapshot}>{trouble}</Payment> : (
           <>
-            <header>
+            {!project && <header>
               <div>
                 <h1>{current.title}</h1>
                 <p>{current.about}</p>
@@ -81,13 +82,18 @@ export function Console({ path }: { path: string }) {
                   <button type="button" className="quiet" onClick={() => setSigningIn(true)}>Use my wallet</button>
                 </div>
               )}
-            </header>
+            </header>}
             {trouble}
             {signedIn && !signedIn.session.testnet && <p className="notice" role="alert">{signedIn.session.account.name} is on another network. Switch it to Testnet to ask or to take money back.</p>}
             {!snapshot ? !error && <p className="notice">Reading the network…</p> : lent ? (
               <Suspense fallback={<p className="notice">Opening…</p>}>
                 <GuestPlayground provider={snapshot.provider} guest={guest} />
               </Suspense>
+            ) : current.page === Projects ? (
+              <Projects
+                key={signedIn?.wallet.address} id={project} snapshot={snapshot} wallet={signedIn?.wallet}
+                silent={signedIn && byPrivy(signedIn.session.account.id)} onSignIn={() => setSigningIn(true)}
+              />
             ) : !signedIn ? <current.page snapshot={snapshot} wallet={guest.wallet} /> : (
               <Funds key={signedIn.wallet.address} wallet={signedIn.wallet} silent={byPrivy(signedIn.session.account.id)} always={current.title === "Playground"}>
                 {(money) => (
@@ -440,34 +446,6 @@ function Models({ snapshot: { provider, channels } }: { snapshot: Snapshot }) {
           </tbody>
         </table>
       </section>
-    </>
-  );
-}
-
-function Api({ snapshot: { provider } }: { snapshot: Snapshot }) {
-  const base = location.origin;
-  const post = (path: string, body: string) => `curl ${base}${path} \\\n  -H 'content-type: application/json' \\\n  -d '${body}'`;
-  const requests = [
-    ["See the models and prices", `curl ${base}/provider`],
-    ["Ask for a quote", post("/quotes", `{"model":"${provider.models[0]!.id}","max_blocks":4}`)],
-    ["Ask the question, after opening the channel on Stellar", post("/answers/ANCHOR", `{"quote":QUOTE,"channel":"CHANNEL_ID","number":1,"first_block":1,"max_blocks":4,"messages":[{"role":"user","content":"Why is the sky blue?"}],"signature":"SIGNATURE"}`)],
-    ["Pay for a block and get its key", post("/answers/ANCHOR/vouchers", `{"blocks":1,"signature":"SIGNATURE"}`)],
-    ["Read every channel event", `curl ${base}/channels`],
-  ];
-  return (
-    <>
-      <section className="panel from-app">
-        <h2>Use it from your app</h2>
-        <p>This starts an endpoint in OpenAI's format on your machine. The cap is the most it can spend, in test USDC.</p>
-        <div className="code"><pre tabIndex={0}><code>{PROXY}</code></pre><Copy text={PROXY} /></div>
-        <p>Then change the base URL of your client:</p>
-        <div className="code"><pre tabIndex={0}><code>{CLIENT}</code></pre><Copy text={CLIENT} /></div>
-        <p className="note">It pays from its own testnet account, not from the one you use here.</p>
-      </section>
-      <ol className="requests">
-        {requests.map(([title, code]) => <li key={title} className="panel"><div className="panel-head"><h2>{title}</h2><Copy text={code!} /></div><pre><code>{code}</code></pre></li>)}
-      </ol>
-      <p className="note">The first two and the last work as they are. The others need a channel: <a href={`${links.code}/blob/main/scripts/testnet-worker.ts`}>this script</a> opens one and goes through the whole answer.</p>
     </>
   );
 }

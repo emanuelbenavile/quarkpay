@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 /**
  * An OpenAI-compatible endpoint on the buyer's own machine. Any app that takes a
  * base URL can use it: it opens a channel for several questions, checks every key, signs a voucher per
@@ -5,9 +6,9 @@
  */
 import "./http1.ts";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { parseArgs } from "node:util";
+import testnet from "../deployments/testnet.json" with { type: "json" };
 import { buy, type OpenChannel, type Purchase } from "../web/src/buyer.ts";
 import type { Provider } from "../web/src/data.ts";
 import { explain, Rejected } from "../web/src/errors.ts";
@@ -18,12 +19,13 @@ import { Budget, toUnits, usdc } from "./budget.ts";
 import { type Ask, ChatError, finishReason, readAsk } from "./chat.ts";
 import { Prices } from "./prices.ts";
 
-const HELP = `npm run proxy -- [options]
+const HELP = `npx quarkpay [options], or npm run proxy -- [options] inside the repository
 
   --cap <usdc>        The most this run can spend. Default: 1
   --max-price <usdc>  The most to pay per block. Without it, the program only tells you when a price goes up
   --port <number>     Default: 4020
   --model <id>        Answer every request with this model, whatever the app asks for
+  --project <id>      Pay from an account of its own for this project of the console, which shows its payments
   --server <url>      The provider. Default: https://quarkpay.emanuel-benavides.workers.dev`;
 
 /** How long a channel takes questions. What is left in it comes back after that. */
@@ -47,6 +49,7 @@ function readOptions() {
         "max-price": { type: "string" },
         port: { type: "string", default: "4020" },
         model: { type: "string" },
+        project: { type: "string" },
         server: { type: "string", default: "https://quarkpay.emanuel-benavides.workers.dev" },
         help: { type: "boolean", default: false },
       },
@@ -67,13 +70,12 @@ const maxPrice = options["max-price"] === undefined
   : toUnits(options["max-price"]) ?? fail("--max-price has to be an amount of USDC, like 0.01");
 const port = Number(options.port);
 if (!Number.isInteger(port) || port < 1 || port > 65_535) fail("--port has to be a number from 1 to 65535");
+if (options.project !== undefined && !/^[0-9a-f]{16}$/.test(options.project)) fail("--project has to be the id that the console gives you");
 if (!URL.canParse(options.server)) fail("--server has to be a URL");
 const server = options.server.replace(/\/+$/, "");
 
 /** The contract that this code was tested with. A deposit never goes to another one. */
-const { contract } = JSON.parse(
-  readFileSync(new URL("../deployments/testnet.json", import.meta.url), "utf8"),
-) as { contract: string };
+const { contract } = testnet;
 
 async function getProvider(): Promise<Provider> {
   let provider: Provider;
@@ -91,7 +93,7 @@ async function getProvider(): Promise<Provider> {
 }
 
 const said = (text: string) => console.log(`${new Date().toTimeString().slice(0, 8)}  ${text}`);
-const account = Account.open();
+const account = Account.open(options.project);
 const budget = new Budget(cap);
 const prices = new Prices(maxPrice);
 /** Channels that can take more questions. A new run starts with none, because their keys are not saved. */
@@ -100,6 +102,22 @@ const channels: OpenChannel[] = [];
 /** What the app is told about an answer, the same every time it asks for it. */
 interface Details { id: string; created: number; ask: Ask; tokensPerBlock: number; purchase?: Purchase }
 const answers = new Answers<Details>();
+
+/** Shows each payment of an answer once, when its key passed the check. */
+function teller(price: bigint) {
+  let told = 0;
+  let carried = false;
+  const line = (number: number, more = "") =>
+    console.log(`Block ${number}  signed ${usdc(BigInt(number) * price)}  key checked${more}`);
+  return ({ blocks, opened, carried: left }: Purchase) => {
+    if (left !== undefined && !carried) {
+      carried = true;
+      if (blocks[0]) line(blocks[0].number - 1, ", left from the answer before");
+      else carried = false;
+    }
+    while (told < opened) line(blocks[told++]!.number);
+  };
+}
 
 /**
  * Buys an answer and gives its text block by block. It throws if a block does not
@@ -121,6 +139,7 @@ async function* buyText(provider: Provider, { details, left, wanted }: Pick<Answ
   left.addEventListener("abort", leave);
   if (left.aborted) leave();
 
+  const tell = teller(price);
   let last: Purchase | undefined;
   let late: NodeJS.Timeout | undefined;
   let given = 0;
@@ -138,6 +157,7 @@ async function* buyText(provider: Provider, { details, left, wanted }: Pick<Answ
     };
     await buy(request, stop.signal, (purchase) => {
       last = details.purchase = purchase;
+      tell(purchase);
       if (!purchase.searching) {
         clearTimeout(late);
         late = undefined;
@@ -156,7 +176,10 @@ async function* buyText(provider: Provider, { details, left, wanted }: Pick<Answ
     budget.settle(held, signed, price);
     if (last?.channel && last.channelOpened === last.channelBlocks) account.forget(last.channel);
     if (last?.stage === "failed") failure ??= last.error;
-    said(`${ask.model}: ${signed} ${signed === 1 ? "block" : "blocks"}, ${usdc(BigInt(signed) * price)}. Spent ${usdc(budget.spent)} of ${usdc(cap)}`);
+    const whole = last?.stage === "finished" && !last.stopped && !failure;
+    console.log(`Answer ${whole ? "complete" : "stopped"}. Spent ${usdc(BigInt(signed) * price)}, ${usdc(budget.spent)} of ${usdc(cap)} in this run`);
+    if (signed) console.log(`See the payment: ${server}/console/payments/${last!.channel}`);
+    console.log();
     ended = true;
     wake();
   });
@@ -341,13 +364,18 @@ http.listen(port, "127.0.0.1", async () => {
     await account.ready(1n);
     account.resume(said);
     console.log(`
+QuarkPay is ready
+
   Base URL        http://localhost:${port}/v1
   API key         any text, it is not used
   Spending cap    ${usdc(cap)} of test money for this run
   Max price       ${maxPrice === undefined ? "not set, you are told if a price goes up" : `${usdc(maxPrice)} per block`}
   Account         ${account.wallet.address}
   Models          ${provider.models.map(({ id, price_per_block }) => `${id} (${usdc(BigInt(price_per_block))} per block)`).join("\n                  ")}
-`);
+${options.project ? `
+Open this link to connect your project, and its payments show up there:
+${server}/console/api/${options.project}?account=${account.wallet.address}
+` : ""}`);
   } catch (error) {
     fail(toChatError(error).message);
   }

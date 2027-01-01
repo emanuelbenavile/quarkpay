@@ -32,7 +32,7 @@
 
 **Early traction.** Three providers on Stellar see a use for it or are open to exploring it: [StellarMind, Kiba and MPP Router](#providers-who-could-sell-with-it). The first tester from outside the team paid for an answer on testnet. Another developer reviewed the code, and the two bugs they found are fixed. [Who needs it, and how we know](#who-needs-it).
 
-**Try it.** The [demo](https://quarkpay.emanuel-benavides.workers.dev/demo) creates a test account for you. Ask something, watch each block get paid, then try to cheat. From a terminal, with Node.js 22.18+:
+**Try it.** The [demo](https://quarkpay.emanuel-benavides.workers.dev/demo) creates a test account for you. Ask something, watch each block get paid, then try to cheat. From a terminal, with Node.js 22.19+:
 
 ```sh
 npm install
@@ -165,7 +165,7 @@ One command starts an endpoint in the OpenAI format on your own machine:
 npm run proxy -- --cap 0.5
 ```
 
-Then point your app to it. With OpenAI's client only the base URL changes:
+Then point your app to it. With OpenAI's client only the base URL and the model change:
 
 ```js
 import OpenAI from "openai";
@@ -181,7 +181,7 @@ const stream = await client.chat.completions.create({
 for await (const part of stream) process.stdout.write(part.choices[0]?.delta.content ?? "");
 ```
 
-The program opens the channel, checks each key, signs a voucher per block and gives your app plain text. The first time, it creates a testnet account with test money and keeps its key in `.quarkpay/`, which git ignores.
+The program opens the channel, checks each key, signs a voucher per block and gives your app plain text. The terminal shows each payment and a link to check it. The first time, it creates a testnet account with test money and keeps its key in `.quarkpay/`, which git ignores.
 
 <details>
 <summary><b>Options and limits of the local endpoint</b></summary>
@@ -193,6 +193,7 @@ The program opens the channel, checks each key, signs a voucher per block and gi
 | `--model <id>` | Answers every request with this model, for apps where you cannot change the name |
 | `--port 4020` | Port on your machine |
 | `--server <url>` | Another provider |
+| `--project <id>` | Pays from an account of its own for a project that you created in the [console](https://quarkpay.emanuel-benavides.workers.dev/console/api), and prints a link that connects them |
 
 - **If a block does not open,** your app gets an error and nothing more is signed. At most one block is at risk.
 - **A repeated request is paid once.** If the connection is cut, payments stop and the answer waits 10 seconds for your app. OpenAI's clients try again on their own, and they get what was already paid and then the rest. In other clients, or if you stream, send the same `Idempotency-Key` header. An answer can be asked for again until 2 minutes after it ends. This is kept in memory: if the program restarts, a repeated request is a new one.
@@ -465,7 +466,7 @@ To deploy your own copy, run `./scripts/deploy-testnet.sh`. It creates a test ac
 <details>
 <summary><b>Repeat the payments and the cheats on testnet</b></summary>
 
-Needs [Node.js](https://nodejs.org) 22.18+. No keys to set up: it creates its own accounts and buys test USDC.
+Needs [Node.js](https://nodejs.org) 22.19+. No keys to set up: it creates its own accounts and buys test USDC.
 
 ```sh
 npm install

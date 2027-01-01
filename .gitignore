@@ -14,3 +14,6 @@ diagramas/
 worker-configuration.d.ts
 web/dist/
 .quarkpay/
+# The npm package, built by `npm pack ./proxy`
+proxy/dist/
+*.tgz
