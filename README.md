@@ -32,7 +32,7 @@
 
 **Early traction.** Three providers on Stellar see a use for it or are open to exploring it: [StellarMind, Kiba and MPP Router](#providers-who-could-sell-with-it). The first tester from outside the team paid for an answer on testnet. Another developer reviewed the code, and the two bugs they found are fixed. [Who needs it, and how we know](#who-needs-it).
 
-**What comes next.** Today QuarkPay makes sure that what you pay for arrives. The [second layer](#roadmap) will check that the answer is also right. More integrations and more outside testing come with it.
+**What comes next.** Today QuarkPay makes sure that what you pay for arrives. The [second layer](#roadmap) will check that the answer is also right. We also want it to be useful [outside Stellar](#useful-outside-stellar): from any AI agent with MCP, from apps that already use x402, and for people whose USDC is on another network.
 
 **Try it.** The [demo](https://quarkpay.emanuel-benavides.workers.dev/demo) creates a test account for you. Ask something, watch each block get paid, then try to cheat. From a terminal, with Node.js 22.19+:
 
@@ -322,13 +322,25 @@ QuarkPay has two layers. The first one works today, and the second one is not bu
 
 **Layer 2: checked answers** ([#24](https://github.com/emanuelbenavile/quarkpay/issues/24)). Today you are protected if a block does not come, not if it is wrong. With the second layer, a wrong answer gives the buyer money or AI credit back. It is for answers that can be proven wrong, not for opinions or summaries.
 
-**More integrations**
+### More integrations
 
 - **A first sale by an outside provider,** with Kiba or StellarMind ([#57](https://github.com/emanuelbenavile/quarkpay/issues/57)). It is the test that matters most.
 - **StellarMind selling by block,** in a fork that Ayush asked to see.
-- **Starting a purchase with x402** ([#22](https://github.com/emanuelbenavile/quarkpay/issues/22)).
 
-**More testing**
+### Useful outside Stellar
+
+A developer should not need to know Stellar to buy or sell with QuarkPay. None of this is built yet:
+
+| Step | Who it is for | What changes for them |
+|---|---|---|
+| **MCP server** | Anyone with an AI agent that supports MCP | The agent gets a tool to buy answers, with a spending cap. No code to write |
+| **x402** ([#22](https://github.com/emanuelbenavile/quarkpay/issues/22)) | Apps and agents that already pay with x402, on networks such as Base and Solana | They find the price and the terms in the 402 response they already know. The payment by block is still QuarkPay's |
+| **USDC from other networks** | Buyers with no money on Stellar | They bring their USDC with [Circle's CCTP, which is live on Stellar](https://stellar.org/blog/foundation-news/circle-cctp-is-live-on-stellar), and the contract on Stellar settles the purchase |
+| **The contract on other networks** | Providers who want to be paid where they already are | The method uses only hashes and signatures, so it is not tied to one network. Each one needs its own contract and its own tests. We would start only if providers ask for it |
+
+Already today, the [local endpoint](#use-it-from-your-app) speaks the OpenAI format, and a MetaMask or Phantom wallet can sign in to the console and get a Stellar wallet.
+
+### More testing
 
 - **More people from outside the team,** buying from their own apps and agents.
 - **Real wallets and Google accounts.** Several were tested only with simulated extensions.
