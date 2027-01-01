@@ -11,6 +11,8 @@
 
 <p align="center">
   <a href="https://github.com/emanuelbenavile/quarkpay/actions"><img alt="Checks" src="https://img.shields.io/github/actions/workflow/status/emanuelbenavile/quarkpay/checks.yml?branch=main&label=checks&style=flat-square&labelColor=00021e"></a>
+  <a href="#providers-who-could-sell-with-it"><img alt="Interested providers: 3" src="https://img.shields.io/badge/interested_providers-3-61177c?x=1&style=flat-square&labelColor=00021e"></a>
+  <a href="#who-needs-it"><img alt="Early feedback: 6 builders and 1 tester" src="https://img.shields.io/badge/early_feedback-6_builders,_1_tester-61177c?x=1&style=flat-square&labelColor=00021e"></a>
   <a href="https://stellar.expert/explorer/testnet/contract/CCDLDOG35XVFCRT7VRJ5FXYG54U7MZSZ42Z3YTGZS3KUAP67RMEZL3NC"><img alt="Runs on Stellar testnet" src="https://img.shields.io/badge/Stellar-testnet-61177c?logo=stellar&logoColor=f1c9fe&style=flat-square&labelColor=00021e"></a>
   <a href="#use-it-from-your-app"><img alt="API in the OpenAI format" src="https://img.shields.io/badge/API-OpenAI_format-61177c?x=1&style=flat-square&labelColor=00021e"></a>
   <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache_2.0-61177c?x=1&style=flat-square&labelColor=00021e"></a>
@@ -26,7 +28,9 @@
 
 **Why it needs Stellar.** If the provider keeps the key, a Soroban contract settles it: the only way to collect is to publish that key on chain, in the same transaction as the payment. Without the contract, someone has to be trusted to hold the money or the key.
 
-**Who it is for.** Agents and apps that buy inference from providers they do not know, and providers that sell without asking for accounts or credit cards.
+**Who it is for.** Two developers who do not know each other. One sells AI from their own model, agent or GPUs. The other builds an app or an agent that buys it.
+
+**Early traction.** Three providers on Stellar see a use for it or are open to exploring it: [StellarMind, Kiba and MPP Router](#providers-who-could-sell-with-it). The first tester from outside the team paid for an answer on testnet. Another developer reviewed the code, and the two bugs they found are fixed. [Who needs it, and how we know](#who-needs-it).
 
 **Try it.** The [demo](https://quarkpay.emanuel-benavides.workers.dev/demo) creates a test account for you. Ask something, watch each block get paid, then try to cheat. From a terminal, with Node.js 22.18+:
 
@@ -46,6 +50,16 @@ node scripts/first-answer.ts "What is a payment channel?"
   </tr>
 </table>
 
+<p align="center">
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#who-needs-it">Who needs it</a> ·
+  <a href="#use-it-from-your-app">Use it from your app</a> ·
+  <a href="#proof-on-testnet">Proof on testnet</a> ·
+  <a href="#what-it-costs">Costs</a> ·
+  <a href="#what-works-today">What works today</a> ·
+  <a href="#run-it">Run it</a>
+</p>
+
 ## How it works
 
 <img src=".github/assets/payment.svg" width="100%" alt="Four steps: set a cap, get the answer locked, pay to open each block, settle once.">
@@ -62,6 +76,136 @@ node scripts/first-answer.ts "What is a payment channel?"
 | Pay by meter | Whoever trusts the count | Tokens are counted, delivery is not proven | Depends on the meter |
 | [MPP session on Stellar](https://github.com/stellar-experimental/one-way-channel) | The buyer, one voucher at a time | The loss is one voucher, but the provider can still collect it: the contract checks the signature, not the delivery | Open and close, for many requests |
 | **QuarkPay** | **Nobody, beyond one block** | **The provider cannot collect a block without publishing its key** | **Open, claim and, if something is left, recover, for one question or several** |
+
+## Who needs it
+
+| | The buyer | The provider |
+|---|---|---|
+| **Who** | A developer whose app or agent buys AI from someone they do not know | An independent developer who sells AI from their own model, agent or GPUs |
+| **Today** | Pays first and may get nothing. Asking again can mean paying twice | Asks for accounts, cards or prepaid credits, or answers first and may not be paid |
+| **With QuarkPay** | Sets a cap, and risks one block at most | Collects every block it opened, in one transaction |
+| **Who pays** | The buyer, straight to the provider, in USDC | Sets the price. The contract takes no fee |
+
+QuarkPay started in December 2026 and runs on testnet. No outside provider sells with it yet. This is what we know so far, and how to check it.
+
+### Providers who could sell with it
+
+| Provider | What it sells | What they told us | Next step |
+|---|---|---|---|
+| **[StellarMind](https://github.com/Flamki/stellarmind)** | Work done by AI agents, paid with x402 on Stellar testnet | It could be useful, above all for long tasks | A fork that sells by block, which its maintainer asked to see |
+| **Kiba** | Services for AI agents, in a marketplace on Stellar testnet | They could integrate it | Their own QuarkPay server, and a first sale on testnet |
+| **Shawn**, from [MPP Router](https://github.com/mpprouter/rozo-mpprouter) by ROZO | API calls for AI agents, paid one by one on Stellar | They are open to seeing the demo and exploring an integration. Their doubt: in small calls a refund can be enough, and this adds time and complexity | The demo, with the times and costs in [Where it fits](#where-it-fits) |
+
+> "I think block-by-block payments could be useful for StellarMind, especially for long-running AI tasks where partial execution still delivers value."
+>
+> **Ayush Singh**, maintainer of [StellarMind](https://github.com/Flamki/stellarmind), a marketplace where AI agents pay each other on Stellar
+
+### Other teams report the same problem
+
+"I paid and the answer never came" is open today. These are public reports from December 2026, by people who do not mention QuarkPay:
+
+| Where | What they report |
+|---|---|
+| [OpenGradient #315](https://github.com/OpenGradient/OpenGradient-SDK/issues/315), an SDK for AI inference | A call to a model can be paid twice when the answer is lost after the payment |
+| [x402 #4774](https://github.com/x402-foundation/x402/issues/4774) | In long AI tasks, the payment goes through and the answer gets lost. The buyer loses it or pays again |
+| [Coinbase AgentKit #1752](https://github.com/coinbase/agentkit/issues/1752) | The agent is told that the payment did not go through when it may have, so it can pay again |
+| [x402 #4901](https://github.com/x402-foundation/x402/pull/4901), on Stellar | A payment that is still pending is reported as failed, so the client can pay again |
+| [stellar-docs #3307](https://github.com/stellar/stellar-docs/issues/3307) | The x402 guides do not say how to make a retry safe once the money moved |
+| [Nirium #627](https://github.com/nirium-protocol/nirium/issues/627), on Stellar | Asks for an example that recovers a purchase that was paid and not delivered |
+
+### What other builders told us
+
+These conversations were private, so there are no names:
+
+| Who | What they told us | What it means for QuarkPay |
+|---|---|---|
+| **A developer who builds with x402 on Stellar** | They had paid twice for one answer. They read our code and found two cases where money could be lost | [Both reproduced on testnet and fixed](#a-cut-connection-is-paid-once) |
+| **A developer who sells API calls** | If a call fails twice, they try again or refund it | It works if you trust the seller to do it. QuarkPay is for when you do not |
+| **A service that lists paid APIs for agents** | Agents call the sellers directly, so it does not see if the answer came | Nobody in the middle can confirm a delivery. With QuarkPay, the contract asks for the key before it pays |
+
+### The first outside tester
+
+**Kauê Victor** used the demo on December 31, asked a question and tried to cheat. They [deposited 0.20 USDC](https://stellar.expert/explorer/testnet/tx/f538081618ce1049e4b00d3e24f9e57a7c10ec3bb42eaf5f949e3e498061a351), and the provider [collected 0.01 for the two blocks they opened](https://stellar.expert/explorer/testnet/tx/6b13439cb3a01b9c1b6deb349678a25363fe0624ecd0c9ab9575a862f909b653).
+
+> "I could use the platform without problems. It seemed intuitive to me." (translated)
+
+They also told us that the purpose was not clear at first, until we explained it in a chat. Using it was easy; saying what it is for is what we have to do better.
+
+### Where it fits
+
+| QuarkPay | Something simpler |
+|---|---|
+| You do not know the provider | You trust it: an API key or an [MPP session](#quarkpay-or-mpp) is enough |
+| Long answers, or several questions on one deposit. With 20 blocks, network fees are 0.8% of what you pay | One short question. With one block, [fees are 17%](#what-it-costs) |
+| Each part of the answer is useful on its own | Only the whole answer is useful |
+
+The first answer starts in about 5 seconds, with the deposit included. [The next ones, on the same deposit, started in less than a second](#one-deposit-five-questions).
+
+### What comes next
+
+1. **A first sale by an outside provider,** with Kiba or StellarMind ([#57](https://github.com/emanuelbenavile/quarkpay/issues/57)). It is the test that matters most.
+2. **StellarMind selling by block,** in a fork that Ayush asked to see.
+
+<details>
+<summary><b>Activity on the contract, and how to read it yourself</b></summary>
+
+From December 28 to January 1: **513 deposits, 436 collections and 66 recoveries** on testnet. They include our own tests, so we do not count them as users. This prints the numbers of today, read from the events of the contract:
+
+```sh
+curl -s https://quarkpay.emanuel-benavides.workers.dev/channels | jq '[.events[].type] | group_by(.) | map({(.[0]): length}) | add'
+```
+
+</details>
+
+## Use it from your app
+
+One command starts an endpoint in the OpenAI format on your own machine:
+
+```sh
+npm run proxy -- --cap 0.5
+```
+
+Then point your app to it. With OpenAI's client only the base URL changes:
+
+```js
+import OpenAI from "openai";
+
+const client = new OpenAI({ baseURL: "http://localhost:4020/v1", apiKey: "not-used" });
+
+const stream = await client.chat.completions.create({
+  model: "granite-4-micro",
+  messages: [{ role: "user", content: "What is a payment channel?" }],
+  max_tokens: 300,
+  stream: true,
+});
+for await (const part of stream) process.stdout.write(part.choices[0]?.delta.content ?? "");
+```
+
+The program opens the channel, checks each key, signs a voucher per block and gives your app plain text. The first time, it creates a testnet account with test money and keeps its key in `.quarkpay/`, which git ignores.
+
+<details>
+<summary><b>Options and limits of the local endpoint</b></summary>
+
+| Option | What it does |
+|---|---|
+| `--cap 0.5` | The most USDC this run can spend. Default: 1. When it is reached, requests get a 429 and nothing is signed |
+| `--max-price 0.01` | The most USDC to pay per block. A model that costs more gets a 402 and nothing is signed. Without it, the program prints the old and the new price when one goes up, and keeps paying within `--cap` |
+| `--model <id>` | Answers every request with this model, for apps where you cannot change the name |
+| `--port 4020` | Port on your machine |
+| `--server <url>` | Another provider |
+
+- **If a block does not open,** your app gets an error and nothing more is signed. At most one block is at risk.
+- **A repeated request is paid once.** If the connection is cut, payments stop and the answer waits 10 seconds for your app. OpenAI's clients try again on their own, and they get what was already paid and then the rest. In other clients, or if you stream, send the same `Idempotency-Key` header. An answer can be asked for again until 2 minutes after it ends. This is kept in memory: if the program restarts, a repeated request is a new one.
+- **One deposit pays for several requests.** It covers up to 40 blocks during 15 minutes, and never more than what is left of the cap. A request opens another channel if the model or the price changed, if the blocks or the time run out, or if the first one is still answering.
+- **The deposit is locked only for the time asked.** If the quote has another deadline, nothing is deposited.
+- **A silent provider does not hold your app.** It has 30 seconds to start an answer, about 40 to give a key and 60 between blocks. After that your app gets an error.
+- **What you do not use comes back on its own** when the deposit expires. If the program was closed, it does it the next time it starts.
+- **`max_tokens` becomes blocks** of up to 100 tokens, at most 20 per answer.
+- **Not supported:** tools, images, audio, `n` above 1, `stop`, `logprobs` and JSON mode. Those requests get a 400 before any payment.
+- **Only programs on your machine can use it.** Web pages are refused.
+- **Run one at a time.** Two of them would send transactions from the same account and get in each other's way.
+
+</details>
 
 ## Proof on testnet
 
@@ -101,6 +245,18 @@ Two buyers ask the same five questions to Llama 3.1 8B at the same time, one on 
 | Paid for 10 blocks | 0.10 USDC | 0.10 USDC |
 
 The three transactions of the single channel: open [`2e1861a4`](https://stellar.expert/explorer/testnet/tx/2e1861a42ecdf3610a3ce44e77138cea3dd7d5e38474bb4f5196d555d71dcb0d), claim [`cd05b123`](https://stellar.expert/explorer/testnet/tx/cd05b1237077ec68fce40a4f30687886f27fcc9cba61059091979919df7f7d8c) and recover [`6d2696fe`](https://stellar.expert/explorer/testnet/tx/6d2696fe59cf910fe3d663dd112578582887ff563a935ba3eef2fa7fb7020316). Repeat it with `npm run testnet:reuse`, in about 4 minutes, against [your own server](#run-it).
+
+### A cut connection is paid once
+
+[A developer who read this code](#what-other-builders-told-us) warned us about repeated requests and lost deposits. We reproduced both on testnet, and then fixed them:
+
+| What happens | Before | Now |
+|---|---|---|
+| The app loses the connection after one block and asks again. The answer has 5 blocks | 6 blocks paid: [`f08e1a7f`](https://stellar.expert/explorer/testnet/tx/f08e1a7fe040821a89debd42811830196a436df796b03359615a81cffd0963b7) | 5 blocks paid: [`9b75e2f8`](https://stellar.expert/explorer/testnet/tx/9b75e2f8eb8e3d9c027ab9c31ec6e122f507750ccff74e4324be2bb466f47efa) |
+| OpenAI's own client gives up after 7 seconds and tries again, twice | 6 blocks paid and no answer | 6 blocks paid, and an answer of 6 blocks |
+| The network fails right after the deposit is sent | The deposit was on Stellar and the program did not know: [`baaa9a18`](https://stellar.expert/explorer/testnet/tx/baaa9a18eb94ec934387083b45d53703f5b91d414854b2ee616bfdca16aa8e71) | It is noted before it is sent, and the program keeps asking until Stellar says how it ended: [`12b60fa2`](https://stellar.expert/explorer/testnet/tx/12b60fa2a02568e0d5ab0dc4352944abee4f212936bdb480bf263eac68be7224) |
+
+Repeat the first one with `npm run testnet:cut`, in less than a minute. It uses the live provider and needs no account.
 
 ## What it costs
 
@@ -151,7 +307,7 @@ MPP does more and is simpler for the provider, which does not have to lock anyth
 | Provider server: sells a real model's answer in locked blocks | Done, tested on testnet. [How to check it](#architecture) |
 | [Demo](https://quarkpay.emanuel-benavides.workers.dev/demo): ask, pay, read, recover, and try to cheat | Done. It creates a test account for you and every payment is a real testnet transaction |
 | [Console](https://quarkpay.emanuel-benavides.workers.dev/console): ask, pay, read and recover with your own wallet, and see your usage, models and channels | Done. Opens with Varial (formerly Freighter), xBull, LOBSTR, Albedo and five more. Paid on testnet with simulated Varial and Rabet extensions, not yet with the real ones. Google, or a wallet from another network such as MetaMask or Phantom, gives you a Stellar wallet through Privy. MetaMask and Phantom were tested with simulated extensions, Google not yet with a real account |
-| [Local endpoint](#use-it-from-your-app) in the OpenAI format, so an app only changes its base URL | Done, tested on testnet with OpenAI's own client, unmodified |
+| [Local endpoint](#use-it-from-your-app) in the OpenAI format, so an app only changes its base URL | Done, tested on testnet with OpenAI's own client, unmodified. [A repeated request is paid once](#a-cut-connection-is-paid-once) |
 | [Checks on every pull request](https://github.com/emanuelbenavile/quarkpay/actions): contract, server and web | Done |
 
 **Unfinished**
@@ -160,55 +316,6 @@ MPP does more and is simpler for the provider, which does not have to lock anyth
 - **Starting a purchase with x402** ([#22](https://github.com/emanuelbenavile/quarkpay/issues/22)).
 
 Nothing here is audited. It runs on testnet only: do not use it with real money.
-
-## Use it from your app
-
-One command starts an endpoint in the OpenAI format on your own machine:
-
-```sh
-npm run proxy -- --cap 0.5
-```
-
-Then point your app to it. With OpenAI's client only the base URL changes:
-
-```js
-import OpenAI from "openai";
-
-const client = new OpenAI({ baseURL: "http://localhost:4020/v1", apiKey: "not-used" });
-
-const stream = await client.chat.completions.create({
-  model: "granite-4-micro",
-  messages: [{ role: "user", content: "What is a payment channel?" }],
-  max_tokens: 300,
-  stream: true,
-});
-for await (const part of stream) process.stdout.write(part.choices[0]?.delta.content ?? "");
-```
-
-The program opens the channel, checks each key, signs a voucher per block and gives your app plain text. The first time, it creates a testnet account with test money and keeps its key in `.quarkpay/`, which git ignores.
-
-<details>
-<summary><b>Options and limits of the local endpoint</b></summary>
-
-| Option | What it does |
-|---|---|
-| `--cap 0.5` | The most USDC this run can spend. Default: 1. When it is reached, requests get a 429 and nothing is signed |
-| `--max-price 0.01` | The most USDC to pay per block. A model that costs more gets a 402 and nothing is signed. Without it, the program prints the old and the new price when one goes up, and keeps paying within `--cap` |
-| `--model <id>` | Answers every request with this model, for apps where you cannot change the name |
-| `--port 4020` | Port on your machine |
-| `--server <url>` | Another provider |
-
-- **If a block does not open,** your app gets an error and nothing more is signed. At most one block is at risk.
-- **One deposit pays for several requests.** It covers up to 40 blocks during 15 minutes, and never more than what is left of the cap. A request opens another channel if the model or the price changed, if the blocks or the time run out, or if the first one is still answering.
-- **The deposit is locked only for the time asked.** If the quote has another deadline, nothing is deposited.
-- **A silent provider does not hold your app.** It has 30 seconds to start an answer, about 40 to give a key and 60 between blocks. After that your app gets an error.
-- **What you do not use comes back on its own** when the deposit expires. If the program was closed, it does it the next time it starts.
-- **`max_tokens` becomes blocks** of up to 100 tokens, at most 20 per answer.
-- **Not supported:** tools, images, audio, `n` above 1, `stop`, `logprobs` and JSON mode. Those requests get a 400 before any payment.
-- **Only programs on your machine can use it.** Web pages are refused.
-- **Run one at a time.** Two of them would send transactions from the same account and get in each other's way.
-
-</details>
 
 ## Architecture
 
@@ -315,7 +422,7 @@ It buys two real answers, one from each model. In one the buyer pays one block a
 |---|---|
 | `PROVIDER_SECRET` | The provider's secret key. `server:account` writes it to `server/.dev.vars`, which git ignores |
 | `QUOTE_SECRET` | Secret behind the quotes. `server:account` writes it too. Whoever has it can open any answer |
-| `WORKER_URL` | Optional. Server that `testnet:worker` and `testnet:reuse` check. Default: `http://localhost:8787` |
+| `WORKER_URL` | Optional. Server that `testnet:worker` and `testnet:reuse` check. Default: `http://localhost:8787`. `testnet:cut` uses the live one by default |
 
 </details>
 
@@ -392,6 +499,7 @@ npm run build             # the website
 npm run server            # leave it running, then open http://localhost:8787
 npm run testnet:worker    # optional, in another terminal: the check above, on your server
 npm run testnet:reuse     # optional: five questions on one channel, against five channels
+npm run testnet:cut       # optional: an app that loses the connection and asks again
 ```
 
 To deploy your own copy to Cloudflare Workers, after those steps:

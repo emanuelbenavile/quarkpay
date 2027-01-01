@@ -16,14 +16,16 @@
     "server:account": "node scripts/provider-account.ts",
     "testnet:payments": "node scripts/testnet-payments.ts",
     "testnet:worker": "node scripts/testnet-worker.ts",
-    "testnet:reuse": "node scripts/testnet-reuse.ts"
+    "testnet:reuse": "node scripts/testnet-reuse.ts",
+    "testnet:cut": "node scripts/testnet-cut.ts"
   },
   "dependencies": {
     "@creit-tech/stellar-wallets-kit": "npm:@jsr/creit-tech__stellar-wallets-kit@2.8.0",
     "@noble/ed25519": "^3.3.0",
     "@privy-io/react-auth": "3.54.0",
     "@solana-program/memo": "0.16.0",
-    "@stellar/stellar-sdk": "^17.5.0"
+    "@stellar/stellar-sdk": "^17.5.0",
+    "undici": "^8.13.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

@@ -1,6 +1,6 @@
 import { Keypair } from "@stellar/stellar-sdk";
 import { openBlock } from "../../protocol/block.ts";
-import { calls, ContractError, type Channel, type Terms } from "../../protocol/channel.ts";
+import { calls, channelId, ContractError, type Channel, type Terms } from "../../protocol/channel.ts";
 import { fromHex, toHex } from "../../protocol/hex.ts";
 import { hashTimes } from "../../protocol/keychain.ts";
 import { contentHash, signQuestion } from "../../protocol/question.ts";
@@ -74,6 +74,13 @@ export interface Request {
   temperature?: number;
   /** Runs before a channel is opened, with the deposit it needs. */
   prepare?: (deposit: bigint) => Promise<void>;
+  /**
+   * Runs right before the deposit is sent. From then on it may be on Stellar even if the
+   * network never says so, and this is all it takes to bring it back.
+   */
+  onDeposit?: (deposit: { channel: string; deadline: number }) => void;
+  /** Runs before each block of the answer is paid, and the payment waits for it. */
+  beforePaying?: () => Promise<void>;
 }
 
 interface Quote { price_per_block: string; max_blocks: number; deadline: number }
@@ -250,6 +257,7 @@ async function openChannel(request: Request, price: string, stop: AbortSignal, c
   };
   await request.prepare?.(terms.price_per_block * BigInt(channelBlocks));
   change({ stage: "opening", deadline: quote.deadline, channelBlocks });
+  request.onDeposit?.({ channel: toHex(channelId(terms)), deadline: quote.deadline });
   let openTx: string | undefined;
   const opened = await call(wallet, calls.open(provider.contract, terms), {
     stop,
@@ -431,6 +439,7 @@ export async function buy(
           unsettled++;
           listen();
           paying = paying.then(async () => {
+            if (!stop.aborted && !failure) await request.beforePaying?.();
             if (stop.aborted || failure) {
               current.unpaid ??= { block, sealed };
               return;

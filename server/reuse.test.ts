@@ -416,3 +416,27 @@ test("the server never stores or prints a question", async () => {
   assert.equal(world.stored().includes("secret"), false);
   assert.equal(world.printed.join().includes("secret"), false);
 });
+
+test("a deposit is noted before it is sent, so it can be brought back if its answer is lost", async () => {
+  const world = new World();
+  const noted: { deadline: number; sent: number }[] = [];
+  const onDeposit = ({ deadline }: { deadline: number }) => void noted.push({ deadline, sent: world.sent.length });
+  const channels: OpenChannel[] = [];
+  const { deadline } = await ask(world, channels, "2 one", { onDeposit });
+  await ask(world, channels, "2 two", { onDeposit });
+  assert.deepEqual(noted, [{ deadline, sent: 0 }]);
+});
+
+test("a buyer that waits before paying does not sign meanwhile", async () => {
+  const world = new World();
+  const channels: OpenChannel[] = [];
+  let go = () => {};
+  let waits = 0;
+  const beforePaying = () => ++waits === 2 ? new Promise<void>((done) => { go = done; }) : Promise.resolve();
+  const answer = ask(world, channels, "3 cats", { beforePaying });
+  await world.settle();
+  assert.equal(channels[0]!.signed, 1);
+  go();
+  assert.equal(textOf(await answer), answerTo("3 cats", 3));
+  assert.equal(channels[0]!.signed, 3);
+});

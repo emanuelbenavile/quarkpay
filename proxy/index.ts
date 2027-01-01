@@ -3,6 +3,7 @@
  * base URL can use it: it opens a channel for several questions, checks every key, signs a voucher per
  * block and hands the app plain text. The key that signs never leaves this machine.
  */
+import "./http1.ts";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -12,6 +13,7 @@ import type { Provider } from "../web/src/data.ts";
 import { explain, Rejected } from "../web/src/errors.ts";
 import { PASSPHRASE, USDC } from "../web/src/network.ts";
 import { Account } from "./account.ts";
+import { Answer, Answers } from "./answers.ts";
 import { Budget, toUnits, usdc } from "./budget.ts";
 import { type Ask, ChatError, finishReason, readAsk } from "./chat.ts";
 import { Prices } from "./prices.ts";
@@ -95,11 +97,16 @@ const prices = new Prices(maxPrice);
 /** Channels that can take more questions. A new run starts with none, because their keys are not saved. */
 const channels: OpenChannel[] = [];
 
+/** What the app is told about an answer, the same every time it asks for it. */
+interface Details { id: string; created: number; ask: Ask; tokensPerBlock: number; purchase?: Purchase }
+const answers = new Answers<Details>();
+
 /**
  * Buys an answer and gives its text block by block. It throws if a block does not
  * open, and from then on nothing more is signed.
  */
-async function* answer(ask: Ask, provider: Provider, gone: AbortSignal, onChannel: (purchase: Purchase) => void): AsyncGenerator<string> {
+async function* buyText(provider: Provider, { details, left, wanted }: Pick<Answer<Details>, "details" | "left" | "wanted">): AsyncGenerator<string> {
+  const { ask } = details;
   const price = BigInt(provider.models.find(({ id }) => id === ask.model)!.price_per_block);
   const rise = prices.accept(ask.model, price);
   if (rise) said(rise);
@@ -111,11 +118,10 @@ async function* answer(ask: Ask, provider: Provider, gone: AbortSignal, onChanne
 
   const stop = new AbortController();
   const leave = () => stop.abort();
-  gone.addEventListener("abort", leave);
-  if (gone.aborted) leave();
+  left.addEventListener("abort", leave);
+  if (left.aborted) leave();
 
   let last: Purchase | undefined;
-  let watched: string | undefined;
   let late: NodeJS.Timeout | undefined;
   let given = 0;
   let wake = () => {};
@@ -127,14 +133,11 @@ async function* answer(ask: Ask, provider: Provider, gone: AbortSignal, onChanne
       ...ask, wallet: account.wallet, provider, server, seconds: SECONDS,
       maxBlocks: Math.min(ask.maxBlocks, held), budget: held, channelBlocks: Math.min(CHANNEL_BLOCKS, held + budget.fits(price)),
       prepare: (deposit: bigint) => account.ready(deposit),
+      onDeposit: (deposit: { channel: string; deadline: number }) => account.watch({ ...deposit, contract }, said),
+      beforePaying: wanted,
     };
     await buy(request, stop.signal, (purchase) => {
-      last = purchase;
-      if (purchase.channel && !purchase.reused && purchase.channel !== watched) {
-        watched = purchase.channel;
-        account.watch({ channel: purchase.channel, contract, deadline: purchase.deadline! }, said);
-      }
-      onChannel(purchase);
+      last = details.purchase = purchase;
       if (!purchase.searching) {
         clearTimeout(late);
         late = undefined;
@@ -167,11 +170,21 @@ async function* answer(ask: Ask, provider: Provider, gone: AbortSignal, onChanne
       await changed;
     }
   } finally {
-    gone.removeEventListener("abort", leave);
-    // The app may have left before the end. The purchase closes on its own.
+    left.removeEventListener("abort", leave);
     stop.abort();
     void buying;
   }
+}
+
+/** Starts buying an answer. It goes on by itself, and the apps follow it. */
+function start(ask: Ask, provider: Provider, body: string, key: string | undefined): Answer<Details> {
+  const details: Details = {
+    id: `chatcmpl-${randomUUID()}`, created: Math.floor(Date.now() / 1_000), ask, tokensPerBlock: provider.tokens_per_block,
+  };
+  const answer = new Answer(details);
+  const text = buyText(provider, { details, left: answer.left, wanted: () => answer.wanted() });
+  answers.add(body, key, answer, answer.keep(text).then(() => (details.purchase?.signed ?? 0) > 0));
+  return answer;
 }
 
 function toChatError(error: unknown): ChatError {
@@ -210,21 +223,32 @@ async function complete(request: IncomingMessage, response: ServerResponse): Pro
   response.on("close", () => gone.abort());
 
   const body = await readBody(request);
-  const provider = await getProvider();
-  const ask = readAsk(body, provider, options.model);
+  const known = JSON.stringify(body);
+  const key = request.headers["idempotency-key"] as string | undefined;
+  const repeated = Number(request.headers["x-stainless-retry-count"] ?? 0) > 0;
+  let answer = answers.find(known, key, repeated);
+  if (!answer) {
+    const provider = await getProvider();
+    const ask = readAsk(body, provider, options.model);
+    // It left before anything was paid.
+    if (gone.signal.aborted) return;
+    // The same request may have come twice while the provider answered.
+    answer = answers.find(known, key, repeated) ?? start(ask, provider, known, key);
+  }
 
-  const id = `chatcmpl-${randomUUID()}`;
-  const created = Math.floor(Date.now() / 1_000);
-  let last: Purchase | undefined;
-  const details = () => ({
-    quarkpay: {
-      channel: last?.channel ?? null,
-      blocks: last?.opened ?? 0,
-      // Also the last block of the answer before this one, if the app left it unpaid.
-      paid: Number(BigInt((last?.opened ?? 0) + (last?.carried === undefined ? 0 : 1)) * (last?.price ?? 0n)) / 1e7,
-    },
-  });
-  const reason = () => finishReason(parts, last!.maxBlocks, provider.tokens_per_block);
+  const { id, created, ask, tokensPerBlock } = answer.details;
+  const details = () => {
+    const { channel, opened = 0, carried, price = 0n } = answer.details.purchase ?? {};
+    return {
+      quarkpay: {
+        channel: channel ?? null,
+        blocks: opened,
+        // Also the last block of the answer before this one, if the app left it unpaid.
+        paid: Number(BigInt(opened + (carried === undefined ? 0 : 1)) * price) / 1e7,
+      },
+    };
+  };
+  const reason = () => finishReason(parts, answer.details.purchase!.maxBlocks, tokensPerBlock);
   const chunk = (delta: object, finish: string | null, extra?: object) =>
     response.write(`data: ${JSON.stringify({
       id, object: "chat.completion.chunk", created, model: ask.model,
@@ -233,8 +257,10 @@ async function complete(request: IncomingMessage, response: ServerResponse): Pro
 
   const parts: string[] = [];
   const text = () => parts.join("");
+  // Once a stream started, OpenAI's clients do not repeat the request: leaving means stop.
+  const comesBack = () => key !== undefined || !response.headersSent;
   try {
-    for await (const part of answer(ask, provider, gone.signal, (purchase) => { last = purchase; })) {
+    for await (const part of answer.follow(gone.signal, comesBack)) {
       parts.push(part);
       if (!ask.stream) continue;
       // Headers wait for the first block, so an earlier error still has its own status.
@@ -251,7 +277,7 @@ async function complete(request: IncomingMessage, response: ServerResponse): Pro
     const known = toChatError(error);
     said(`Error: ${known.message}`);
     // The text of the blocks that were paid goes along, so it is not lost.
-    if (!response.headersSent) return send(response, known.status, errorBody(known, last?.opened ? { ...details(), text: text() } : undefined));
+    if (!response.headersSent) return send(response, known.status, errorBody(known, parts.length ? { ...details(), text: text() } : undefined));
     response.end(`data: ${JSON.stringify(errorBody(known, details()))}\n\n`);
     return;
   }

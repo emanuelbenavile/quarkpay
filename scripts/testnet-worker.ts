@@ -1,5 +1,6 @@
 // Buys two real answers from a running Worker on testnet, one from each model. In one the
 // buyer pays every block. In the other it pays one block and leaves. Start the Worker first, `npm run server`.
+import "../proxy/http1.ts";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";

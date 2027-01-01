@@ -1,6 +1,7 @@
 // Asks the same five questions twice on testnet: all in one channel, and each in its own.
 // The third answer is stopped half way in both. Prints every transaction, its fee and how
 // long the first text took. Start the Worker first, `npm run server`.
+import "../proxy/http1.ts";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { rpc, scValToNative } from "@stellar/stellar-sdk";

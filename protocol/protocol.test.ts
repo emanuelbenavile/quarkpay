@@ -3,7 +3,9 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { Keypair, Networks, verify } from "@stellar/stellar-sdk";
 import { openBlock, sealBlock } from "./block.ts";
+import { channelId } from "./channel.ts";
 import { forgeries, oddButPaid } from "./forge.ts";
+import { fromHex, toHex } from "./hex.ts";
 import { anchorOf, keyOf, newLastKey } from "./keychain.ts";
 import { contentHash, questionMessage, signQuestion } from "./question.ts";
 import { contractAccepts } from "./signature.ts";
@@ -121,4 +123,17 @@ test("the hash of a question changes with its model, text, role and temperature"
     contentHash("a", [{ role: "user", content: "hi" }], 1),
   ].map((hash) => Buffer.from(hash).toString("hex"));
   assert.equal(new Set(hashes).size, hashes.length);
+});
+
+test("a channel id is the one that the contract gave on testnet", () => {
+  assert.equal(toHex(channelId({
+    buyer: "GCMIG5TNCS2ZN5FL5OVVV5PMECAWDZG5AE2LSRNZ5FY4LSEJ623O3LXG",
+    provider: "GDNNW2PZPD6TTUBCP4MRFITILCYXVWKTTWBLZRSFZKG4VSIHVY346666",
+    token: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    session_key: fromHex("aee1bbdd2a160062118bb55bb3348d9366583f69ea4572b67286d9c87498bcdf", 32)!,
+    anchor: fromHex("c4f5006ac62fef188eda7d709ae7d04367b29e01f8eab1381b369493d55b03a8", 32)!,
+    price_per_block: 50_000n,
+    max_blocks: 40,
+    deadline: 1_798_757_035n,
+  })), "14c24d252bde3e91e1afe8eb8522a0d95124f0e8ed6339aef73bf70e9d65ecc3");
 });

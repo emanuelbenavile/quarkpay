@@ -38,11 +38,13 @@ test("only the payments that fit get a key, and all of them are collected even i
   const channels = await openMany(world, 8);
   await world.advance(900_000 - 66_000);
   const paid = await Promise.all(channels.map(({ pay }) => pay(1)));
-  assert.deepEqual(paid.map(({ status }) => status), [200, 200, 200, 200, 409, 409, 409, 409]);
-  for (const [index, { key, error }] of paid.entries()) {
-    assert.equal(key === undefined, index >= 4);
-    assert.equal(error, index < 4 ? undefined : NO_ROOM);
-    assert.equal(world.storedIn(channels[index]!.anchor).includes("voucher"), index < 4);
+  // They come at once, so which ones are first can change. How many fit cannot.
+  assert.deepEqual(paid.map(({ status }) => status).sort(), [200, 200, 200, 200, 409, 409, 409, 409]);
+  for (const [index, { status, key, error }] of paid.entries()) {
+    const fits = status === 200;
+    assert.equal(key !== undefined, fits);
+    assert.equal(error, fits ? undefined : NO_ROOM);
+    assert.equal(world.storedIn(channels[index]!.anchor).includes("voucher"), fits);
   }
   let first = true;
   world.claiming = () => {
