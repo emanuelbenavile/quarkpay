@@ -162,7 +162,7 @@ curl -s https://quarkpay.emanuel-benavides.workers.dev/channels | jq '[.events[]
 One command starts an endpoint in the OpenAI format on your own machine:
 
 ```sh
-npm run proxy -- --cap 0.5
+npx quarkpay --cap 0.5
 ```
 
 Then point your app to it. With OpenAI's client only the base URL and the model change:

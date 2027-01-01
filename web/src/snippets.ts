@@ -1,21 +1,12 @@
-import { links } from "./data.ts";
-
-/** Turn this on once `quarkpay` is on npm. Until then the web shows the command that works today. */
-const PUBLISHED = false;
-
-/** Inside this repository the clone is already there, and it can have options that the published one lacks. */
-const run = (flags: string, clone = true) => PUBLISHED ? `npx quarkpay ${flags}`
-  : `${clone ? `git clone ${links.code}\ncd quarkpay && npm install\n` : ""}npm run proxy -- ${flags}`;
-
 export const ENDPOINT = "http://localhost:4020/v1";
 
 /** Where the program buys when nobody says another thing. */
 const SERVER = "https://quarkpay.emanuel-benavides.workers.dev";
 
 /** Each choice of the project ends up in the command that starts it. */
-export const commandOf = ({ model, cap, id }: { model?: string; cap?: string; id?: string }) => run([
+export const commandOf = ({ model, cap, id }: { model?: string; cap?: string; id?: string }) => `npx quarkpay ${[
   cap && `--cap ${cap}`, model && `--model ${model}`, id && `--project ${id}`, location.origin !== SERVER && `--server ${location.origin}`,
-].filter(Boolean).join(" "), !import.meta.env.DEV);
+].filter(Boolean).join(" ")}`;
 
 /** The command already says the model, so the address is the only change. */
 export const agent = (model: string, command: string) => `Add QuarkPay to this project so it pays for AI per block.
