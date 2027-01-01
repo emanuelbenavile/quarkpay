@@ -104,10 +104,12 @@ export function Call({ services: sold, wallet, provider, channels, prepare, prep
     }
   };
 
-  const fail = () => {
+  const fail = async () => {
     const broken = { ...input, url: BROKEN };
     setInput(broken);
-    void call(broken);
+    await call(broken);
+    // So the next call does not fail too, unless they wrote another page meanwhile.
+    setInput((now) => (now.url === BROKEN ? { ...now, url: input.url! } : now));
   };
 
   const note = (
@@ -153,7 +155,7 @@ export function Call({ services: sold, wallet, provider, channels, prepare, prep
           ))}
         </div>
         <div className="send">
-          {service.id === "read-page" && <button type="button" className="button second" disabled={busy || missing} onClick={fail}>{t.fail}</button>}
+          {service.id === "read-page" && <button type="button" className="button second" disabled={busy || missing} onClick={() => void fail()}>{t.fail}</button>}
           <button type="submit" className="button dark" disabled={busy || missing}>{says.go}, {usdc(price, lang)} USDC</button>
         </div>
       </form>
