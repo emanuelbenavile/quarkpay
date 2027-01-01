@@ -32,6 +32,8 @@
 
 **Early traction.** Three providers on Stellar see a use for it or are open to exploring it: [StellarMind, Kiba and MPP Router](#providers-who-could-sell-with-it). The first tester from outside the team paid for an answer on testnet. Another developer reviewed the code, and the two bugs they found are fixed. [Who needs it, and how we know](#who-needs-it).
 
+**What comes next.** Today QuarkPay makes sure that what you pay for arrives. The [second layer](#roadmap) will check that the answer is also right. More integrations and more outside testing come with it.
+
 **Try it.** The [demo](https://quarkpay.emanuel-benavides.workers.dev/demo) creates a test account for you. Ask something, watch each block get paid, then try to cheat. From a terminal, with Node.js 22.19+:
 
 ```sh
@@ -57,6 +59,7 @@ node scripts/first-answer.ts "What is a payment channel?"
   <a href="#proof-on-testnet">Proof on testnet</a> ·
   <a href="#what-it-costs">Costs</a> ·
   <a href="#what-works-today">What works today</a> ·
+  <a href="#roadmap">Roadmap</a> ·
   <a href="#run-it">Run it</a>
 </p>
 
@@ -140,11 +143,6 @@ They also told us that the purpose was not clear at first, until we explained it
 | Each part of the answer is useful on its own | Only the whole answer is useful |
 
 The first answer starts in about 5 seconds, with the deposit included. [The next ones, on the same deposit, started in less than a second](#one-deposit-five-questions).
-
-### What comes next
-
-1. **A first sale by an outside provider,** with Kiba or StellarMind ([#57](https://github.com/emanuelbenavile/quarkpay/issues/57)). It is the test that matters most.
-2. **StellarMind selling by block,** in a fork that Ayush asked to see.
 
 <details>
 <summary><b>Activity on the contract, and how to read it yourself</b></summary>
@@ -311,12 +309,29 @@ MPP does more and is simpler for the provider, which does not have to lock anyth
 | [Local endpoint](#use-it-from-your-app) in the OpenAI format, so an app only changes its base URL | Done, tested on testnet with OpenAI's own client, unmodified. [A repeated request is paid once](#a-cut-connection-is-paid-once) |
 | [Checks on every pull request](https://github.com/emanuelbenavile/quarkpay/actions): contract, server and web | Done |
 
-**Unfinished**
+Nothing here is audited. It runs on testnet only: do not use it with real money.
 
-- **Money back for a wrong answer** ([#24](https://github.com/emanuelbenavile/quarkpay/issues/24)). Today you are protected if a block does not come, not if it is wrong.
+## Roadmap
+
+QuarkPay has two layers. The first one works today, and the second one is not built yet.
+
+| Layer | What it answers | State |
+|---|---|---|
+| 1. Delivery | Did I get what I paid for? | Works on testnet |
+| 2. Checked answers | Is the answer right? | Next |
+
+**Layer 2: checked answers** ([#24](https://github.com/emanuelbenavile/quarkpay/issues/24)). Today you are protected if a block does not come, not if it is wrong. With the second layer, a wrong answer gives the buyer money or AI credit back. It is for answers that can be proven wrong, not for opinions or summaries.
+
+**More integrations**
+
+- **A first sale by an outside provider,** with Kiba or StellarMind ([#57](https://github.com/emanuelbenavile/quarkpay/issues/57)). It is the test that matters most.
+- **StellarMind selling by block,** in a fork that Ayush asked to see.
 - **Starting a purchase with x402** ([#22](https://github.com/emanuelbenavile/quarkpay/issues/22)).
 
-Nothing here is audited. It runs on testnet only: do not use it with real money.
+**More testing**
+
+- **More people from outside the team,** buying from their own apps and agents.
+- **Real wallets and Google accounts.** Several were tested only with simulated extensions.
 
 ## Architecture
 
@@ -515,7 +530,7 @@ The secrets are uploaded to Cloudflare and never enter the repository. Later dep
 
 ## What it does not guarantee
 
-- **Quality.** The contract proves that the key is right, not that the text is. A provider can encrypt garbage or a wrong answer. The buyer finds out when the block opens and stops there, so with one voucher per block the loss is one block.
+- **Quality.** The contract proves that the key is right, not that the text is. A provider can encrypt garbage or a wrong answer. The buyer finds out when the block opens and stops there, so with one voucher per block the loss is one block. Checking the answer is the [second layer](#roadmap).
 - **The provider's compute.** The model writes the whole answer, and a buyer can stop signing at any block. The buyer cannot read the rest, but the provider already spent the compute.
 - **The size of a block.** A block has up to 100 tokens and costs the same if it is shorter, as the last one usually is. The buyer cannot check the count before paying.
 - **A provider that never collects.** Keys are given before the claim. If the server or Stellar is down until the deadline, or claims take much longer than the time reserved for them, the buyer keeps the answer and recovers the money.
