@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/emanuelbenavile/quarkpay/actions"><img alt="Checks" src="https://img.shields.io/github/actions/workflow/status/emanuelbenavile/quarkpay/checks.yml?branch=main&label=checks&style=flat-square&labelColor=00021e"></a>
+  <a href="#providers-who-could-sell-with-it"><img alt="Interested providers: 3" src="https://img.shields.io/badge/interested_providers-3-61177c?x=1&style=flat-square&labelColor=00021e"></a>
   <a href="#who-needs-it"><img alt="Early feedback: 6 builders and 1 tester" src="https://img.shields.io/badge/early_feedback-6_builders,_1_tester-61177c?x=1&style=flat-square&labelColor=00021e"></a>
   <a href="https://stellar.expert/explorer/testnet/contract/CCDLDOG35XVFCRT7VRJ5FXYG54U7MZSZ42Z3YTGZS3KUAP67RMEZL3NC"><img alt="Runs on Stellar testnet" src="https://img.shields.io/badge/Stellar-testnet-61177c?logo=stellar&logoColor=f1c9fe&style=flat-square&labelColor=00021e"></a>
   <a href="#use-it-from-your-app"><img alt="API in the OpenAI format" src="https://img.shields.io/badge/API-OpenAI_format-61177c?x=1&style=flat-square&labelColor=00021e"></a>
@@ -29,7 +30,7 @@
 
 **Who it is for.** Two developers who do not know each other. One sells AI from their own model, agent or GPUs. The other builds an app or an agent that buys it.
 
-**Early traction.** The first tester from outside the team paid for an answer on testnet. The maintainer of StellarMind, a marketplace of AI agents, sees a use for it in long tasks. Another developer reviewed the code, and the two bugs they found are fixed. [Who needs it, and how we know](#who-needs-it).
+**Early traction.** Three providers on Stellar see a use for it or are open to exploring it: [StellarMind, Kiba and MPP Router](#providers-who-could-sell-with-it). The first tester from outside the team paid for an answer on testnet. Another developer reviewed the code, and the two bugs they found are fixed. [Who needs it, and how we know](#who-needs-it).
 
 **Try it.** The [demo](https://quarkpay.emanuel-benavides.workers.dev/demo) creates a test account for you. Ask something, watch each block get paid, then try to cheat. From a terminal, with Node.js 22.18+:
 
@@ -87,6 +88,18 @@ node scripts/first-answer.ts "What is a payment channel?"
 
 QuarkPay started in December 2026 and runs on testnet. No outside provider sells with it yet. This is what we know so far, and how to check it.
 
+### Providers who could sell with it
+
+| Provider | What it sells | What they told us | Next step |
+|---|---|---|---|
+| **[StellarMind](https://github.com/Flamki/stellarmind)** | Work done by AI agents, paid with x402 on Stellar testnet | It could be useful, above all for long tasks | A fork that sells by block, which its maintainer asked to see |
+| **Kiba** | Services for AI agents, in a marketplace on Stellar testnet | They could integrate it | Their own QuarkPay server, and a first sale on testnet |
+| **Shawn**, from [MPP Router](https://github.com/mpprouter/rozo-mpprouter) by ROZO | API calls for AI agents, paid one by one on Stellar | They are open to seeing the demo and exploring an integration. Their doubt: in small calls a refund can be enough, and this adds time and complexity | The demo, with the times and costs in [Where it fits](#where-it-fits) |
+
+> "I think block-by-block payments could be useful for StellarMind, especially for long-running AI tasks where partial execution still delivers value."
+>
+> **Ayush Singh**, maintainer of [StellarMind](https://github.com/Flamki/stellarmind), a marketplace where AI agents pay each other on Stellar
+
 ### Other teams report the same problem
 
 "I paid and the answer never came" is open today. These are public reports from December 2026, by people who do not mention QuarkPay:
@@ -100,19 +113,13 @@ QuarkPay started in December 2026 and runs on testnet. No outside provider sells
 | [stellar-docs #3307](https://github.com/stellar/stellar-docs/issues/3307) | The x402 guides do not say how to make a retry safe once the money moved |
 | [Nirium #627](https://github.com/nirium-protocol/nirium/issues/627), on Stellar | Asks for an example that recovers a purchase that was paid and not delivered |
 
-### What builders told us
+### What other builders told us
 
-> "I think block-by-block payments could be useful for StellarMind, especially for long-running AI tasks where partial execution still delivers value."
->
-> **Ayush Singh**, maintainer of [StellarMind](https://github.com/Flamki/stellarmind), a marketplace where AI agents pay each other on Stellar
-
-The other conversations were private, so there are no names:
+These conversations were private, so there are no names:
 
 | Who | What they told us | What it means for QuarkPay |
 |---|---|---|
 | **A developer who builds with x402 on Stellar** | They had paid twice for one answer. They read our code and found two cases where money could be lost | [Both reproduced on testnet and fixed](#a-cut-connection-is-paid-once) |
-| **A marketplace of services for agents**, on Stellar testnet | They could integrate it | A candidate for the first sale by an outside provider |
-| **A payments team**, on Stellar | They are open to exploring an integration. Their doubt: in small calls a refund can be enough, and this adds time and complexity | They are right about small calls. [Where it fits](#where-it-fits) has our numbers |
 | **A developer who sells API calls** | If a call fails twice, they try again or refund it | It works if you trust the seller to do it. QuarkPay is for when you do not |
 | **A service that lists paid APIs for agents** | Agents call the sellers directly, so it does not see if the answer came | Nobody in the middle can confirm a delivery. With QuarkPay, the contract asks for the key before it pays |
 
@@ -136,8 +143,8 @@ The first answer starts in about 5 seconds, with the deposit included. [The next
 
 ### What comes next
 
-1. **A first sale by an outside provider** ([#57](https://github.com/emanuelbenavile/quarkpay/issues/57)). It is the test that matters most.
-2. **StellarMind paying by block,** in a fork that Ayush asked to see.
+1. **A first sale by an outside provider,** with Kiba or StellarMind ([#57](https://github.com/emanuelbenavile/quarkpay/issues/57)). It is the test that matters most.
+2. **StellarMind selling by block,** in a fork that Ayush asked to see.
 
 <details>
 <summary><b>Activity on the contract, and how to read it yourself</b></summary>
@@ -241,7 +248,7 @@ The three transactions of the single channel: open [`2e1861a4`](https://stellar.
 
 ### A cut connection is paid once
 
-[A developer who read this code](#what-builders-told-us) warned us about repeated requests and lost deposits. We reproduced both on testnet, and then fixed them:
+[A developer who read this code](#what-other-builders-told-us) warned us about repeated requests and lost deposits. We reproduced both on testnet, and then fixed them:
 
 | What happens | Before | Now |
 |---|---|---|
